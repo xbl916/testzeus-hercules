@@ -6,7 +6,7 @@
 
 ## 1　启动
 
-默认镜像为 `ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3`。新包首次发布后可能为私有。若拉取返回 denied，请使用有读包权限的 GitHub 账号执行 `docker login ghcr.io -u 用户名`，在密码提示下输入具备 read:packages 的 classic PAT。不要将令牌写入仓库。镜像发布使用 Actions 自动令牌，无需在仓库添加 PAT。
+默认镜像为 `ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.5`。新包首次发布后可能为私有。若拉取返回 denied，请使用有读包权限的 GitHub 账号执行 `docker login ghcr.io -u 用户名`，在密码提示下输入具备 read:packages 的 classic PAT。不要将令牌写入仓库。镜像发布使用 Actions 自动令牌，无需在仓库添加 PAT。
 
 准备 Linux、Git、Python 3、Docker Engine 和支持 `--wait` 的 Docker Compose v2。服务器只需拉取 GHCR 中的 Linux amd64 成品镜像，不需要编译。推理服务可以在另一台机器。
 
@@ -85,8 +85,8 @@ GitHub Actions 在镜像构建完成后执行上述两个 Python 自检和 Compo
 ```bash
 git switch team-v1
 git pull --ff-only
-git tag team-v1.0.0-rc.5
-git push origin refs/tags/team-v1.0.0-rc.5
+git tag team-v1.0.0-rc.6
+git push origin refs/tags/team-v1.0.0-rc.6
 ```
 
 推送新的 team-v* 标签后，工作流将验证并推送镜像，然后从标签提交的 deploy 模板生成对应版本的 ZIP 和 SHA256SUMS，上传到 [GitHub Releases](https://github.com/xbl916/testzeus-hercules/releases)。候选版本标记为预发布。解压后运行 `bash init.sh` 与 `docker compose up -d`，首次启动可在团队首页添加模型。
@@ -95,7 +95,7 @@ git push origin refs/tags/team-v1.0.0-rc.5
 
 在 [Actions](https://github.com/xbl916/testzeus-hercules/actions) 查看 Hercules Team GHCR。自检通过后发布标签同名镜像，只有 team-v数字.数字.数字 格式的正式版额外更新 latest。每次发布使用新标签。如 GHCR 发布失败，可从对应 Actions 运行页下载保留 7 天的离线包，解压后执行 `sha256sum -c SHA256SUMS` 和 `docker load -i hercules-team.tar.gz`。已配置账号和 models.json 的服务器可在 team 目录指定已载入的 TEAM_IMAGE，执行 `docker compose up -d --no-build --pull never --wait`。
 
-部署其他版本时在 team/.env 中增加 `TEAM_IMAGE=ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3`（仅在对应版本已发布后），重新执行 `bash team/up.sh`。直接使用 Compose 时请保留原来的数据卷、.env 和 models.json，并保持与启动脚本一致的 TEAM_GID。根目录原版服务和团队版相互独立。
+部署其他版本时在 team/.env 中增加 `TEAM_IMAGE=ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.5`（仅在对应版本已发布后），重新执行 `bash team/up.sh`。直接使用 Compose 时请保留原来的数据卷、.env 和 models.json，并保持与启动脚本一致的 TEAM_GID。根目录原版服务和团队版相互独立。
 
 ## RC3 数据库选择
 
