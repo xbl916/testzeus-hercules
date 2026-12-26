@@ -1,0 +1,87 @@
+name: Hercules Team GHCR
+on:
+  push:
+    tags: ['team-v*']
+    branches: [team-v1]
+
+permissions: {}
+concurrency:
+  group: team-ghcr-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # The connector can commit but cannot create tag refs. Use a single guarded
+  # bootstrap push. GITHUB_TOKEN-created tags do not fire a second workflow.
+  bootstrap:
+    if: github.ref == 'refs/heads/team-v1' && github.event.head_commit.message == 'Release team-v1.0.0-rc.1'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the initial tag without moving an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/git"
+          tag=team-v1.0.0-rc.1
+          if ! gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"; then
+            test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+
+  publish:
+    needs: bootstrap
+    if: "!cancelled() && (github.ref_type == 'tag' || needs.bootstrap.result == 'success')"
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Select release version
+        run: |
+          set -euo pipefail
+          version="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then version=team-v1.0.0-rc.1; fi
+          [[ "$version" =~ ^team-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_ENV"
+      - name: Build Linux amd64 team image
+        run: |
+          docker build --platform linux/amd64 --file team/Dockerfile \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --tag "$IMAGE:$VERSION" .
+      - name: Test the exact image before login
+        run: |
+          set -euo pipefail
+          for check in team.probe team.check; do
+            docker run --rm --shm-size=2g --entrypoint python "$IMAGE:$VERSION" -m "$check"
+          done
+      - name: Test deployment with Compose
+        run: |
+          set -euo pipefail
+          cd team
+          export ADMIN_PASSWORD="$(openssl rand -hex 24)" BIND_IP=127.0.0.1 TEAM_IMAGE="$IMAGE:$VERSION"
+          cp models.example.json models.json
+          trap 'docker compose -p smoke down -v' EXIT
+          docker compose -p smoke up -d --no-build --pull never --wait --wait-timeout 90
+          curl -fsS http://127.0.0.1:7373/healthz | grep -qx ok
+          curl -fsS http://127.0.0.1:7373/ | grep -q 'Hercules'
+      - name: Login and push verified version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io' EXIT
+          docker push "$IMAGE:$VERSION"
+          docker buildx imagetools inspect "$IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$VERSION" != *-*"-"* ]]; then
+            docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+            docker push "$IMAGE:latest"
+          fi
