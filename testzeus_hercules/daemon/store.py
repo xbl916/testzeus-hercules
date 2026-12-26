@@ -72,6 +72,13 @@ class RunStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         self._lock = threading.Lock()
+        self.pg = bool(os.getenv("TEAM_DATABASE_URL") and os.getenv("TEAM_PROJECT_ID"))
+        if self.pg:
+            from team.database import Postgres
+            pid = int(os.environ["TEAM_PROJECT_ID"])
+            self._db = Postgres(pid)
+            self._db.initialize(pid, _SCHEMA)
+            return
         # The runs table holds each case with its real values: the database and its WAL files are this user's only.
         os.close(os.open(path, os.O_RDWR | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0), _DB_MODE))
         self._db = sqlite3.connect(str(path), check_same_thread=False, isolation_level=None)
@@ -131,6 +138,10 @@ class RunStore:
             deleted = self._db.execute("DELETE FROM runs WHERE id = ?", (run_id,)).rowcount
         return deleted > 0
 
+    def _source(self, key: str) -> str:
+        # Keys are fixed by the caller.
+        return f"(source_json::json ->> '{key}')" if self.pg else f"json_extract(source_json, '$.{key}')"
+
     def list_runs(self, *, status: str | None = None, limit: int = 50, batch: str | None = None) -> list[dict[str, Any]]:
         query = "SELECT * FROM runs"
         params: list[Any] = []
@@ -139,7 +150,7 @@ class RunStore:
             where.append("status = ?")
             params.append(status)
         if batch is not None:
-            where.append("json_extract(source_json, '$.batch') = ?")
+            where.append(self._source("batch") + " = ?")
             params.append(batch)
         if where:
             query += " WHERE " + " AND ".join(where)
@@ -153,9 +164,9 @@ class RunStore:
         """Id, status, parent, timestamps, folder and case file of every run of a folder run (no cap), oldest first."""
         with self._lock:
             rows = self._db.execute(
-                "SELECT id, status, parent_run_id, created_at, finished_at, json_extract(source_json, '$.folder') AS folder, "
-                "json_extract(source_json, '$.path') AS path FROM runs "
-                "WHERE json_extract(source_json, '$.batch') = ? ORDER BY created_at, rowid",
+                f"SELECT id, status, parent_run_id, created_at, finished_at, {self._source('folder')} AS folder, "
+                f"{self._source('path')} AS path FROM runs "
+                f"WHERE {self._source('batch')} = ? ORDER BY created_at, rowid",
                 (batch,),
             ).fetchall()
         return [dict(row) for row in rows]
@@ -190,6 +201,8 @@ class RunStore:
     def transition(self, run_id: str, expected: Iterable[str], status: str, **fields: Any) -> bool:
         """Set ``status`` only if the run is currently in one of ``expected``; True when it changed."""
         allowed = tuple(expected)
+        if not allowed:
+            return False
         unknown = set(fields) - _UPDATABLE
         if unknown:
             raise ValueError(f"cannot update run fields: {', '.join(sorted(unknown))}")
@@ -234,6 +247,8 @@ class RunStore:
     def last_event(self, run_id: str, kinds: Iterable[str]) -> dict[str, Any] | None:
         """The newest event of one of ``kinds``, or None."""
         wanted = tuple(kinds)
+        if not wanted:
+            return None
         placeholders = ", ".join("?" for _ in wanted)
         with self._lock:
             row = self._db.execute(
@@ -250,6 +265,7 @@ class RunStore:
 
 def _run(row: sqlite3.Row) -> dict[str, Any]:
     record = dict(row)
+    record.pop("rowid", None)
     record["case"] = json.loads(record.pop("case_json"))
     record["options"] = json.loads(record.pop("options_json"))
     source = record.pop("source_json")

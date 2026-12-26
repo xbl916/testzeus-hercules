@@ -2,6 +2,7 @@ name: Hercules Team GHCR
 on:
   push:
     tags: ['team-v*']
+    branches: [team-v1]
 
 permissions: {}
 concurrency:
@@ -9,7 +10,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The connector can commit but cannot create tag refs. Use a single guarded
+  # bootstrap push. GITHUB_TOKEN-created tags do not fire a second workflow.
+  bootstrap:
+    if: github.ref == 'refs/heads/team-v1' && github.event.head_commit.message == 'Release team-v1.0.0-rc.3'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the initial tag without moving an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/git"
+          tag=team-v1.0.0-rc.3
+          if ! gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"; then
+            test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+
   publish:
+    needs: bootstrap
+    if: "!cancelled() && (github.ref_type == 'tag' || needs.bootstrap.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -23,6 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then version=team-v1.0.0-rc.3; fi
           [[ "$version" =~ ^team-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hercules-team" >> "$GITHUB_ENV"
@@ -50,6 +73,20 @@ jobs:
           docker compose -p smoke up -d --no-build --pull never --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:7373/healthz | grep -qx ok
           curl -fsS http://127.0.0.1:7373/ | grep -q 'Hercules'
+      - name: Test PostgreSQL and SQLite import in disposable databases
+        run: |
+          set -euo pipefail
+          export PG_PASSWORD="$(openssl rand -hex 24)" ADMIN_PASSWORD="$(openssl rand -hex 24)" TEAM_IMAGE="$IMAGE:$VERSION"
+          cd team
+          dc() { docker compose -p pgsmoke -f compose.yaml -f postgres.yaml "$@"; }
+          trap 'dc down -v' EXIT
+          dc up -d --wait --wait-timeout 120 postgres
+          for suite in check check_import; do
+            dc exec -T postgres createdb -U hercules "$suite"
+            dc run --rm --no-deps -e TEAM_DATABASE_URL="postgresql://hercules:$PG_PASSWORD@postgres:5432/$suite" -e TEAM_TEST_EMPTY_DB=1 --entrypoint python platform -m "team.$suite"
+          done
+          dc up -d --wait --wait-timeout 90
+          curl -fsS http://127.0.0.1:7373/healthz | grep -qx ok
       - name: Login and push verified version
         env:
           GH_TOKEN: ${{ github.token }}

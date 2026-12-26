@@ -1,0 +1,23 @@
+services:
+  postgres:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hercules
+      POSTGRES_USER: hercules
+      POSTGRES_PASSWORD: "${PG_PASSWORD:?请先在 .env 设置 PG_PASSWORD，使用随机十六进制字符串}"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "hercules", "-d", "hercules"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+  platform:
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      TEAM_DATABASE_URL: "postgresql://hercules:${PG_PASSWORD}@postgres:5432/hercules"
+volumes:
+  pgdata:

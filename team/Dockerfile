@@ -62,7 +62,7 @@ RUN playwright install --with-deps --only-shell chromium \
 
 COPY --from=nodebin /usr/local/bin/node /usr/local/bin/node
 COPY --from=uv /uv /usr/local/bin/uv
-RUN uv pip install --python /opt/hercules/bin/python aiohttp==3.14.5 \
+RUN uv pip install --python /opt/hercules/bin/python aiohttp==3.14.5 'psycopg[binary]==3.2.12' \
     && useradd -m -s /usr/sbin/nologin hercules \
     && install -d -o hercules -g hercules -m 0700 /data \
     && node --version

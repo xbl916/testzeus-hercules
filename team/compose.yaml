@@ -1,7 +1,7 @@
 name: hercules-team
 services:
   platform:
-    image: "${TEAM_IMAGE:-ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.2}"
+    image: "${TEAM_IMAGE:-ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3}"
     restart: unless-stopped
     shm_size: 2gb
     group_add: ["${TEAM_GID:-1000}"]
@@ -10,6 +10,8 @@ services:
       MODEL_PARALLEL: ${MODEL_PARALLEL:-1}
       PUBLIC_ORIGIN: ${PUBLIC_ORIGIN:-}
       TEAM_MODELS: /etc/hercules-models.json
+      TEAM_DATABASE_URL: "${TEAM_DATABASE_URL:-}"
+      TEAM_IMPORT_SQLITE: "${TEAM_IMPORT_SQLITE:-0}"
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-7373}:7373"
     extra_hosts:

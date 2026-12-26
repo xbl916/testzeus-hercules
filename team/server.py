@@ -5,20 +5,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from aiohttp import web, ClientSession, ClientTimeout, DummyCookieJar, WSMsgType
 import yaml
+from team.database import URL, platform, Postgres
 
 ROOT = Path(os.environ.get("TEAM_DATA", "/data")).resolve()
 HERE = Path(__file__).resolve().parent
 os.umask(0o077)
 ROOT.mkdir(parents=True, exist_ok=True)
 (ROOT / "slots").mkdir(exist_ok=True)
-db = sqlite3.connect(ROOT / "team.db", isolation_level=None)
-db.row_factory = sqlite3.Row
-db.executescript("""
-CREATE TABLE IF NOT EXISTS users(id INTEGER PRIMARY KEY,name TEXT UNIQUE,password TEXT,admin INTEGER,enabled INTEGER DEFAULT 1);
-CREATE TABLE IF NOT EXISTS projects(id INTEGER PRIMARY KEY,name TEXT UNIQUE,engine TEXT,profile TEXT);
-CREATE TABLE IF NOT EXISTS grants(pid INTEGER,uid INTEGER,role TEXT,PRIMARY KEY(pid,uid));
-CREATE TABLE IF NOT EXISTS audit(at TEXT DEFAULT CURRENT_TIMESTAMP,uid INTEGER,pid INTEGER,event TEXT);
-""")
+db = platform(ROOT)
 
 
 def one(q, *args):
@@ -188,7 +182,8 @@ async def action(r):
             db.execute("delete from grants where pid=? and uid=?", (pid, uid))
         else:
             db.execute(
-                "insert or replace into grants values(?,?,?)", (pid, uid, d["role"])
+                "insert into grants values(?,?,?) on conflict(pid,uid) do update set role=excluded.role",
+                (pid, uid, d["role"]),
             )
     elif op == "engine":
         _, role = access(u, pid)
@@ -225,9 +220,9 @@ async def action(r):
             else:
                 check(d["profile"] in models and d["engine"] in ("playwright", "ego"))
                 pid = db.execute(
-                    "insert into projects(name,engine,profile) values(?,?,?)",
+                    "insert into projects(name,engine,profile) values(?,?,?) returning id",
                     (name, d["engine"], d["profile"]),
-                ).lastrowid
+                ).fetchone()["id"]
         elif op == "toggle":
             check(uid != u["id"])
             db.execute(
@@ -251,7 +246,7 @@ async def action(r):
 async def state(r):
     u = user(r)
     ps = rows(
-        "select p.*,g.role from projects p left join grants g on p.id=g.pid and g.uid=? where ? or g.role is not null",
+        "select p.*,g.role from projects p left join grants g on p.id=g.pid and g.uid=? where ?=1 or g.role is not null",
         u["id"],
         u["admin"],
     )
@@ -280,11 +275,21 @@ def work(pid):
 
 def history(pid, q, *args):
     path = work(pid) / ".hercules/history.db"
-    if not path.exists():
-        return []
-    conn = sqlite3.connect(path)
-    conn.row_factory = sqlite3.Row
+    if URL:
+        conn = Postgres(pid)
+    else:
+        if not path.exists():
+            return []
+        conn = sqlite3.connect(path)
+        conn.row_factory = sqlite3.Row
     try:
+        if (
+            URL
+            and not conn.execute(
+                "SELECT to_regclass('runs') IS NOT NULL AS ready"
+            ).fetchone()["ready"]
+        ):
+            return []
         return [dict(t) for t in conn.execute(q, args)]
     finally:
         conn.close()
@@ -350,6 +355,8 @@ async def start(pid):
             HERCULES_HOME=str(home),
             HERCULES_TELEMETRY="0",
             TEAM_MODEL_KEY=m.get("api_key", ""),
+            TEAM_DATABASE_URL=URL,
+            TEAM_PROJECT_ID=str(pid),
             TEAM_SLOTS=str(ROOT / "slots"),
             TEAM_VISION="1" if m.get("vision", m["provider"] == "vllm") else "0",
             TEAM_EGO_OPTIONS=str(m.get("ego_options", 16)),

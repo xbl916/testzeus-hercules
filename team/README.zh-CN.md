@@ -4,7 +4,7 @@
 
 ## 1　启动
 
-默认镜像为 `ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.2`。新包首次发布后可能为私有。若拉取返回 denied，请使用有读包权限的 GitHub 账号执行 `docker login ghcr.io -u 用户名`，在密码提示下输入具备 read:packages 的 classic PAT。不要将令牌写入仓库。镜像发布使用 Actions 自动令牌，无需在仓库添加 PAT。
+默认镜像为 `ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3`。新包首次发布后可能为私有。若拉取返回 denied，请使用有读包权限的 GitHub 账号执行 `docker login ghcr.io -u 用户名`，在密码提示下输入具备 read:packages 的 classic PAT。不要将令牌写入仓库。镜像发布使用 Actions 自动令牌，无需在仓库添加 PAT。
 
 准备 Linux、Git、Python 3、Docker Engine 和支持 `--wait` 的 Docker Compose v2。服务器只需拉取 GHCR 中的 Linux amd64 成品镜像，不需要编译。推理服务可以在另一台机器。
 
@@ -90,3 +90,17 @@ git push origin refs/tags/team-v1.0.0-rc.3
 在 [Actions](https://github.com/xbl916/testzeus-hercules/actions) 查看 Hercules Team GHCR。自检通过后发布标签同名镜像，只有 team-v数字.数字.数字 格式的正式版额外更新 latest。每次发布使用新标签。如 GHCR 发布失败，可从对应 Actions 运行页下载保留 7 天的离线包，解压后执行 `sha256sum -c SHA256SUMS` 和 `docker load -i hercules-team.tar.gz`。已配置账号和 models.json 的服务器可在 team 目录指定已载入的 TEAM_IMAGE，执行 `docker compose up -d --no-build --pull never --wait`。
 
 部署其他版本时在 team/.env 中增加 `TEAM_IMAGE=ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3`（仅在对应版本已发布后），重新执行 `bash team/up.sh`。直接使用 Compose 时请保留原来的数据卷、.env 和 models.json，并保持与启动脚本一致的 TEAM_GID。根目录原版服务和团队版相互独立。
+
+## RC3 数据库选择
+
+以下命令在 team 目录执行。原有 compose.yaml 保持 SQLite 默认值。已有 PostgreSQL 时在 .env 设置 TEAM_DATABASE_URL 为专用空库的 postgresql://用户名:密码@主机:5432/库名，特殊字符需 URL 编码。账号需要建 schema 权限。使用外部库时可继续用 up.sh。
+
+需要同时启动 PostgreSQL 16 时，先准备 .env 与 models.json，在 .env 中设置 PG_PASSWORD（可用 openssl rand -hex 24 生成，首次设置后保留），执行：
+
+```bash
+docker compose -f compose.yaml -f postgres.yaml up -d
+```
+
+之后管理该部署时始终附带两个 -f 参数。PostgreSQL 不映射宿主机端口。平台表在 hercules_core，各项目队列和事件在 hercules_project_编号。用例、环境、模型配置、运行证据及执行检查点仍需 state 卷。单实例平台，不能通过扩容 platform 实现多副本。
+
+从 RC2 或 RC3 SQLite 迁移前，清空待执行任务并停服，备份整个 state 卷、.env 和 models.json。保留同一 state 卷，配置新的空库，在 .env 中加 TEAM_IMPORT_SQLITE=1 后启动。核对账号、授权、历史报告后删除该行并重建平台容器。旧 SQLite 文件不再更新。回滚需恢复迁移前完整备份，迁移后新增记录不能自动回写。请勿删除 .postgres-id，它用于核对数据卷与数据库是否配套。PostgreSQL 模式需停平台并同时备份 pg_dump 和 state 卷，内置库也可停全套服务后备份两个卷。不要将生产库用于 team.check 或 team.check_import。

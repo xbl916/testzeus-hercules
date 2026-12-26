@@ -53,7 +53,7 @@ class DaemonConfig:
     @property
     def worker_env(self) -> dict[str, str]:
         """The environment a worker starts with: ``env`` without the daemon's token (a worker never calls the daemon)."""
-        return {name: value for name, value in self.env.items() if name != TOKEN_ENV}
+        return {name: value for name, value in self.env.items() if name not in (TOKEN_ENV, "TEAM_DATABASE_URL")}
 
     @property
     def allowed_hosts(self) -> tuple[str, ...]:
