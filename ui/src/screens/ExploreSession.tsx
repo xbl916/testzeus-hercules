@@ -1,3 +1,4 @@
+import { teamBase } from "../team";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useLocation } from "wouter";
@@ -49,7 +50,7 @@ export function ExploreSessionScreen({ sessionId }: { sessionId: string }) {
         <p className="callout callout-fail">{message}</p>
         <p>
           {rich(t("explore.readOnlyNote"), {
-            report: <a href={`/api/explore/${encodeURIComponent(sessionId)}/report`}>{t("explore.openReport")}</a>,
+            report: <a href={`${teamBase}/api/explore/${encodeURIComponent(sessionId)}/report`}>{t("explore.openReport")}</a>,
             back: <Link href="/explore">{t("explore.backToExplore")}</Link>,
           })}
         </p>
@@ -79,7 +80,7 @@ export function ExploreSessionScreen({ sessionId }: { sessionId: string }) {
           </p>
         </div>
         <div className="head-actions">
-          <a className="button" href={`/api/explore/${encodeURIComponent(view.id)}/report`} target="_blank" rel="noopener noreferrer" aria-disabled={live}>
+          <a className="button" href={`${teamBase}/api/explore/${encodeURIComponent(view.id)}/report`} target="_blank" rel="noopener noreferrer" aria-disabled={live}>
             <Icon name="link" size={14} /> {t("explore.report")}
           </a>
           {live ? (

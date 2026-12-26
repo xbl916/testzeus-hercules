@@ -1,3 +1,4 @@
+import { teamBase } from "../team";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useMemo, useState, type KeyboardEvent } from "react";
 import { Link, useLocation } from "wouter";
@@ -333,7 +334,7 @@ export function RunDetailScreen({ runId }: { runId: string }) {
       </p>
       <header className="run-head">
         <div className="run-head-main">
-          <h1 id="run-title">{view?.title ?? view?.case_id ?? runId}</h1>
+          <h1 id="run-title">{view?.title ?? view?.case_id ?? runId}</h1>{teamBase && <a href={teamBase + "/report/" + encodeURIComponent(runId)}>下载独立 HTML 报告</a>}
           <div className="run-chips">
             {status ? <StatusChip status={status} /> : null}
             {engines ? (

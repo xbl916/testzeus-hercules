@@ -1,3 +1,4 @@
+import { teamBase, engine } from "./team";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { Link, Redirect, Route, Switch, useLocation, useSearch } from "wouter";
@@ -135,6 +136,11 @@ function Shell() {
         <Link href="/" className="brand" aria-label={t("app.brand")}>
           <BrandLockup />
         </Link>
+        {teamBase && <div style={{padding:"8px 16px",display:"grid",gap:8}}>
+          <a href="/">← 项目与成员</a>
+          <select aria-label="下次执行引擎" title="下次执行引擎" defaultValue={engine()} onChange={e=>sessionStorage.setItem(teamBase,e.target.value)}>
+            <option value="default">项目默认引擎</option><option value="playwright">Playwright</option><option value="ego">Ego · Chromium</option>
+          </select></div>}
         <nav aria-label={t("app.nav")}>
           <ul className="nav">
             {NAV.map((item) => {

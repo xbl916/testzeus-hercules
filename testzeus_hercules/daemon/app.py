@@ -314,6 +314,8 @@ def run_origin(request: Request) -> dict[str, Any]:
     """Who started a run: a coding agent over MCP (the shim names it in a header), else the tester UI or HTTP API."""
     from testzeus_hercules.kernel.telemetry import agent_client_from_name
 
+    if request.headers.get("x-team-engine") in ("ego", "playwright"):
+        return {"origin":"daemon","team_engine":request.headers["x-team-engine"],"team_uid":request.headers.get("x-team-uid")}
     agent = agent_client_from_name(request.headers.get("x-hercules-agent", "").strip()[:64])
     return {"origin": "agent", "agent": agent} if agent else {"origin": "daemon"}
 

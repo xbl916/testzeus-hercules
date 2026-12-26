@@ -420,6 +420,7 @@ class RunManager:
         """Start the run's worker and its supervisor; False when the run left ``queued`` meanwhile (the worker is killed)."""
         run_dir = self.runs_dir / run_id
         env = {**self.config.worker_env, "PYTHONUNBUFFERED": "1", **_origin_env(record.get("source"))}
+        env["TEAM_ENGINE"] = (record.get("source") or {}).get("team_engine", "playwright")
         frames_read, frames_write = os.pipe()
         try:
             with (run_dir / "worker.log").open("ab") as log:

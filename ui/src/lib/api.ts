@@ -1,3 +1,4 @@
+import { teamBase, engine } from "../team";
 import type { Guard } from "./guards";
 
 // Same-origin calls to the daemon. The session is an HttpOnly cookie set by /login,
@@ -38,7 +39,7 @@ export async function api<T>(path: string, options: RequestOptions<T> = {}): Pro
     init.body = JSON.stringify(options.body);
     init.headers = { ...init.headers, "Content-Type": "application/json" };
   }
-  const response = await fetch(path, init);
+  const response = await fetch(teamBase + path, {...init, headers: {...init.headers, "X-Team-Engine": engine()}});
   if (response.status === 401) {
     window.dispatchEvent(new Event(UNAUTHORIZED_EVENT));
   }
@@ -88,7 +89,7 @@ export function evidenceUrl(runId: string, ref: string): string {
     .split("/")
     .map((part) => encodeURIComponent(part))
     .join("/");
-  return `/api/runs/${encodeURIComponent(runId)}/evidence/${safe}`;
+  return `${teamBase}/api/runs/${encodeURIComponent(runId)}/evidence/${safe}`;
 }
 
 /** The file name at the end of an evidence reference. */

@@ -1,3 +1,4 @@
+import { teamBase } from "../team";
 // The live view's frames: a WebSocket of binary messages, each a 16-byte header (JPEG length,
 // CSS width, CSS height as big-endian u32/u16/u16, capture time as f64) followed by the JPEG.
 // Frames are drawn on a canvas from an ImageBitmap (no object URLs, so the page's
@@ -44,7 +45,7 @@ export class FpsMeter {
 
 export function screencastUrl(runId: string, where: { protocol: string; host: string } = window.location): string {
   const scheme = where.protocol === "https:" ? "wss" : "ws";
-  return `${scheme}://${where.host}/api/runs/${encodeURIComponent(runId)}/screencast`;
+  return `${scheme}://${where.host}${teamBase}/api/runs/${encodeURIComponent(runId)}/screencast`;
 }
 
 export type ScreencastState = "off" | "connecting" | "waiting" | "live" | "ended" | "unavailable";

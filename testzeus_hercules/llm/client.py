@@ -244,7 +244,13 @@ class ChatClient:
         attempt = 0
         while True:
             try:
-                response = await self._http.post(self._url, json=body, headers=auth_headers(self.endpoint), timeout=self._timeout_s)
+                import os
+                if os.environ.get("TEAM_SLOTS"):
+                    from team.limit import slot
+                    async with slot():
+                        response = await self._http.post(self._url, json=body, headers=auth_headers(self.endpoint), timeout=self._timeout_s)
+                else:
+                    response = await self._http.post(self._url, json=body, headers=auth_headers(self.endpoint), timeout=self._timeout_s)
             except httpx.TimeoutException as exc:
                 raise LLMUnavailable(f"model server timed out after {self._timeout_s:g}s ({exc.__class__.__name__})") from None
             except httpx.ConnectError as exc:

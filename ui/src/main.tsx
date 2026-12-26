@@ -1,3 +1,5 @@
+import { Router } from "wouter";
+import { teamBase } from "./team";
 // Bundled font files (Latin and Latin Extended subsets); nothing is fetched from the network.
 import "@fontsource/manrope/latin-400.css";
 import "@fontsource/manrope/latin-ext-400.css";
@@ -49,7 +51,7 @@ if (root) {
     <StrictMode>
       <ErrorBoundary>
         <QueryClientProvider client={queryClient}>
-          <App />
+          <Router base={teamBase}><App /></Router>
         </QueryClientProvider>
       </ErrorBoundary>
     </StrictMode>,

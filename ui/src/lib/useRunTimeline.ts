@@ -1,3 +1,4 @@
+import { teamBase } from "../team";
 import { useEffect, useReducer, useRef, useState } from "react";
 import { useI18n } from "./i18n";
 import { applyEvent, initialTimeline, type PlannedStep, type TimelineState } from "./timeline";
@@ -73,7 +74,7 @@ export function useRunTimeline(runId: string, plan: readonly PlannedStep[] | und
     dispatch({ type: "reset", plan: plan ?? [] });
     setStreamError(null);
     if (typeof EventSource === "undefined") return undefined;
-    const source = new EventSource(`/api/runs/${encodeURIComponent(runId)}/events`, { withCredentials: true });
+    const source = new EventSource(`${teamBase}/api/runs/${encodeURIComponent(runId)}/events`, { withCredentials: true });
     sourceRef.current = source;
     let failures = 0;
     const stop = () => {
