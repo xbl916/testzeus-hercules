@@ -1,6 +1,6 @@
 # Hercules Team · Linux amd64
 # 配置见 .env 和 models.json。首次使用请阅读 README.md。
-x-image: &image "${TEAM_IMAGE:-ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3}"
+x-image: &image "${TEAM_IMAGE:-ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.4}"
 services:
   init:
     image: *image
