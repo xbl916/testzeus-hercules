@@ -1,5 +1,7 @@
 # Hercules 团队版 · 中文部署与使用说明
 
+> 只需部署镜像时，优先使用 [deploy 独立部署包](../deploy/README.md)。下文的 team/up.sh 使用命名卷，与独立部署目录的本地数据分开。
+
 基于 TestZeus Hercules 2.3.2（33a3d956），适用于同一可信团队的内网测试。使用内置 Agent，无需 DSH、OpenCode 或宿主桌面。团队入口由独立网关提供，原项目界面使用 React。每个项目按需启动一个只监听回环地址的 Hercules 服务。
 
 ## 1　启动

@@ -52,3 +52,4 @@ team/models.json
 team/data
 team/.env
 !team/vendor/ego-browser/dist/out/index.js
+/deploy/

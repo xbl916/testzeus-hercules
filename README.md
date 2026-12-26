@@ -1,3 +1,5 @@
+**[团队版独立部署目录](deploy/README.md)**　免克隆、免编译，支持 PostgreSQL 和 SQLite。
+
 **[Hercules 团队版 · 中文部署与使用说明](team/README.zh-CN.md)**　多用户、多项目、Ego / Playwright 与 OpenAI 兼容模型。运行 `bash team/up.sh`。
 
 <h1>

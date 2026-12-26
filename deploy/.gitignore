@@ -1,0 +1,9 @@
+.env
+*.env
+models.json
+data/
+pgdata/
+*.bak
+*.sql
+*.dump
+*.tar*
