@@ -1,4 +1,4 @@
-# Hercules Team RC3 · Linux amd64
+# Hercules Team · Linux amd64
 # 配置见 .env 和 models.json。首次使用请阅读 README.md。
 x-image: &image "${TEAM_IMAGE:-ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3}"
 services:
@@ -27,8 +27,8 @@ services:
         user = pwd.getpwnam('hercules')
         raw = Path('/config/models.json').read_bytes()
         profiles = json.loads(raw)
-        if not isinstance(profiles, dict) or not profiles:
-            raise ValueError('models.json must contain at least one model')
+        if not isinstance(profiles, dict):
+            raise ValueError('models.json 必须是 JSON 对象，使用网页配置时填 {}')
         for item in profiles.values():
             if any(v in item.get(k, '') for k,v in [('model','YOUR_SERVED_MODEL_NAME'),('base_url','YOUR_VLLM_HOST')]):
                 raise ValueError('请先替换 models.json 中的模型名和服务地址占位符')

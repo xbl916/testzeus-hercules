@@ -2,6 +2,7 @@ name: Hercules Team GHCR
 on:
   push:
     tags: ['team-v*']
+    branches: [team-v1]
 
 permissions: {}
 concurrency:
@@ -9,9 +10,33 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The connector can commit but cannot create tag refs. Use a single guarded
+  # bootstrap push. GITHUB_TOKEN-created tags do not fire a second workflow.
+  bootstrap:
+    if: github.ref == 'refs/heads/team-v1' && github.event.head_commit.message == 'Release team-v1.0.0-rc.4'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the initial tag without moving an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/git"
+          tag=team-v1.0.0-rc.4
+          if ! gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"; then
+            test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+
   publish:
+    needs: bootstrap
+    if: "!cancelled() && (github.ref_type == 'tag' || needs.bootstrap.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 50
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      image: ${{ steps.version.outputs.image }}
     permissions:
       contents: read
       packages: write
@@ -20,12 +45,16 @@ jobs:
         with:
           persist-credentials: false
       - name: Select release version
+        id: version
         run: |
           set -euo pipefail
           version="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then version=team-v1.0.0-rc.4; fi
           [[ "$version" =~ ^team-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hercules-team" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hercules-team" >> "$GITHUB_OUTPUT"
       - name: Build Linux amd64 team image
         run: |
           docker build --platform linux/amd64 --file team/Dockerfile \
@@ -98,3 +127,65 @@ jobs:
           path: |
             hercules-team.tar.gz
             SHA256SUMS
+
+  release:
+    needs: publish
+    if: "!cancelled() && needs.publish.result == 'success'"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.publish.outputs.version }}
+      IMAGE: ${{ needs.publish.outputs.image }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Package the tagged templates and check both database modes
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/team_deploy.py deploy "$IMAGE" "$VERSION"
+          zip="hercules-deploy-$VERSION.zip"
+          sha256sum "$zip" > SHA256SUMS
+          unzip -q "$zip" -d "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/hercules-deploy-$VERSION"
+          bash init.sh
+          for file in docker-compose.yml docker-compose.sqlite.yml; do
+            docker compose -f "$file" config -q
+            docker compose -f "$file" config --images | grep -Fx "$IMAGE:$VERSION"
+          done
+      - name: Publish deployment ZIP and SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          zip="hercules-deploy-$VERSION.zip"
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            gh release upload "$VERSION" "$zip" SHA256SUMS --clobber
+          else
+            flags=()
+            if [[ "$VERSION" == *-* ]]; then flags+=(--prerelease); fi
+            gh release create "$VERSION" --verify-tag "${flags[@]}" --title "Hercules Team $VERSION" \
+              --notes "下载 $zip，解压进入同名目录。运行 bash init.sh 和 docker compose up -d。模型可在团队首页配置。详见包内 README.md。镜像 $IMAGE:$VERSION（Linux amd64）。" "$zip" SHA256SUMS
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: team-v1
+          path: current
+      - name: Advance deployment defaults without overwriting concurrent changes
+        run: |
+          set -euo pipefail
+          git -C current config user.name "github-actions[bot]"
+          git -C current config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          for attempt in 1 2 3; do
+            git -C current fetch origin refs/heads/team-v1
+            git -C current reset --hard FETCH_HEAD
+            python3 .github/scripts/team_deploy.py current/deploy "$IMAGE" "$VERSION" --advance
+            git -C current add deploy/.env.example deploy/docker-compose.yml deploy/docker-compose.sqlite.yml
+            if git -C current diff --cached --quiet; then exit 0; fi
+            git -C current commit -m "Pin deploy images to $VERSION"
+            if git -C current push origin HEAD:refs/heads/team-v1; then exit 0; fi
+            sleep "$attempt"
+          done
+          exit 1

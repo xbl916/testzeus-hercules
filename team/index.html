@@ -43,9 +43,9 @@ async function render(){
  (admin?form('model',profiles(p.profile),'切换模型',p.id):'')+'<small>'+list+'</small>'+
  (Object.keys(people).length?form('member',select('uid',people)+select('role',roles,'tester'),'更新成员',p.id):'')+'</details>':'')+'</article>'
  }).join('')+'</div>'+(projects.length?'':'<p>暂无项目，请创建项目或联系管理员授权。</p>')+
- (admin?'<section><h2>新建项目</h2>'+form('project',username+'<label>模型配置'+profiles()+'</label><label>默认执行引擎'+engines()+'</label>','创建项目')+
- '<small>服务地址和密钥在服务器 models.json 中配置。选择外部服务会将测试内容和可能的页面截图发往该服务。</small></section>'+
-  '<section><details><summary>添加模型服务（仅系统管理员）</summary>'+form('profile',username+select('provider',{'vllm':'vLLM','openai-compatible':'OpenAI 兼容'})+
+ (admin?'<section><h2>新建项目</h2>'+(models.length?form('project',username+'<label>模型配置'+profiles()+'</label><label>默认执行引擎'+engines()+'</label>','创建项目'):'<p>请先在下方添加模型服务。</p>')+
+ '<small>可在下方添加模型服务，或在服务器 models.json 中预设。选择外部服务会将测试内容和可能的页面截图发往该服务。</small></section>'+
+  '<section><details '+(models.length?'':'open')+'><summary>添加模型服务（仅系统管理员）</summary>'+form('profile',username+select('provider',{'vllm':'vLLM','openai-compatible':'OpenAI 兼容'})+
  '<label>Base URL<input type="url" name="base_url" placeholder="https://…/v1" required></label><label>模型名<input name="model" required></label><label>API Key<input name="api_key" type="password" autocomplete="off"></label>'+
  select('scope',{remote:'外部服务 · HTTPS',local:'可信局域网'})+select('vision',{no:'仅文本',yes:'允许发送截图'})+
  '<label>Ego 每组候选上限<input name="ego_options" type="number" min="8" max="128" value="16" required></label>','保存配置')+

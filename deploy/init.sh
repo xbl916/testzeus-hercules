@@ -12,6 +12,6 @@ if [[ ! -e .env ]]; then
     echo "已创建 .env，管理员和数据库密码已分别随机生成。"
 fi
 if [[ ! -e models.json ]]; then
-    cat models.json.example > models.json
+    echo '{}' > models.json
 fi
-echo "请检查 .env 和 models.json，填好模型地址和模型名后执行 docker compose up -d。"
+echo "执行 docker compose up -d 后可登录网页添加模型。局域网访问请先修改 .env 中的 BIND_IP。"

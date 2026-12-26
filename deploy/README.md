@@ -2,25 +2,25 @@
 
 只需本目录中的配置和 GHCR 镜像。适用于 Linux amd64、Docker Engine 和 Docker Compose v2。浏览器运行在容器内，宿主机无需桌面。模型服务需另行提供。
 
-## 1. 只下载部署文件
+## 1. 从 GitHub Releases 下载
 
-在新目录中执行。已下载本目录时直接从 `bash init.sh` 开始。已有 RC2、RC3 部署请先看文末升级说明。
+在 [Releases](https://github.com/xbl916/testzeus-hercules/releases) 选择目标版本，下载附件中以 hercules-deploy- 开头的 ZIP。请勿选择 Source code。以下命令在只放一个部署 ZIP 的新目录中执行。升级旧部署请先看文末说明。
 
 ```bash
-mkdir -p hercules && cd hercules
-(
-  set -e
-  base=https://raw.githubusercontent.com/xbl916/testzeus-hercules/team-v1/deploy
-  for f in docker-compose.yml docker-compose.sqlite.yml .env.example models.json.example init.sh README.md .gitignore; do
-    curl -fsSL "$base/$f" -o "$f"
-  done
-)
+unzip hercules-deploy-*.zip
+cd hercules-deploy-*/
 bash init.sh
+# 需要局域网访问时，在启动前将 .env 的 BIND_IP 改成服务器内网地址。
+docker compose up -d
 ```
 
-脚本需要 Bash 和 OpenSSL。它从模板生成 `.env` 和 `models.json`，分别随机生成管理员密码和 PostgreSQL 密码，已有文件保持不变。也可手动复制两个模板，分别去掉末尾的 `.example` 并填写空密码。仅在本机保留实际配置。
+脚本需要 Bash 和 OpenSSL。它在本地生成 .env 和空的 models.json，已有文件保持不变。管理员和数据库分别使用随机密码。也可以手动复制 .env.example 为 .env，填写两组密码，并创建内容为 `{}` 的 models.json。默认使用内置 PostgreSQL。其他数据库请在启动前按第 3 节选择。
 
-## 2. 编辑 models.json
+## 2. 在网页添加模型或用文件预设
+
+用 admin 登录团队首页，在「添加模型服务（仅系统管理员）」填写名称、服务类型、Base URL、模型名和可选密钥。内网 vLLM 选择「可信局域网」，多模态测试选择「允许发送截图」，点击「保存配置」。创建项目时选择模型，已有项目在任务结束后通过「项目设置与成员 → 切换模型」更换。
+
+网页新增的配置保存在 ./data/profiles.json，密钥以明文存储，请限制文件和备份的访问权限。网页暂不支持原地编辑、删除或测试连接。参数变化时可用新名称添加后切换项目。选用文件预设时，将 models.json.example 复制为 models.json 并修改下列字段。请勿与网页配置重名。
 
 | 字段 | 填写方式 |
 | --- | --- |
@@ -52,7 +52,7 @@ docker compose ps -a
 docker compose logs --tail 80 init platform
 ```
 
-访问 `http://服务器地址:7373`，账号 `admin`，初始密码为 .env 中的 ADMIN_PASSWORD。首次登录后改密，修改配置不会重置已有账号。init 成功退出是正常现象。进入项目后可选择 Ego 或 Playwright。详见 [中文使用说明](../team/README.zh-CN.md)。
+访问 `http://服务器地址:7373`，账号 `admin`，初始密码为 .env 中的 ADMIN_PASSWORD。首次登录后改密，修改配置不会重置已有账号。init 成功退出是正常现象。进入项目后可选择 Ego 或 Playwright。详见 [中文使用说明](https://github.com/xbl916/testzeus-hercules/blob/team-v1/team/README.zh-CN.md)。
 
 ## 4. 数据、升级和迁移
 
