@@ -5,6 +5,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from aiohttp import web, ClientSession, ClientTimeout, DummyCookieJar, WSMsgType
 import yaml
+from contextlib import AsyncExitStack
+from team.profiles import Registry, candidate, probe, atomic
 from team.database import URL, platform, Postgres
 
 ROOT = Path(os.environ.get("TEAM_DATA", "/data")).resolve()
@@ -54,31 +56,11 @@ if not one("select id from users"):
         "insert into users(name,password,admin) values(?,?,1)",
         ("admin", password(os.environ.get("ADMIN_PASSWORD", ""))),
     )
-models = json.loads(
-    Path(os.getenv("TEAM_MODELS", HERE / "models.example.json")).read_text()
-)
-profiles_file = ROOT / "profiles.json"
-custom = json.loads(profiles_file.read_text()) if profiles_file.exists() else {}
-models.update(custom)
-
-
-def validate_model(m):
-    url = urlsplit(m["base_url"])
-    check(
-        url.hostname
-        and url.scheme in ("http", "https")
-        and not url.username
-        and not url.query
-        and not url.fragment
-    )
-    check(m["provider"] in ("vllm", "openai-compatible") and m["model"])
-    check(m.get("local") or url.scheme == "https", "远程服务请使用 HTTPS")
-    check(isinstance(m["model"], str) and isinstance(m.get("api_key", ""), str))
-    check(8 <= int(m.get("ego_options", 16)) <= 128)
-
-
-for m in models.values():
-    validate_model(m)
+seed_file = Path(os.getenv("TEAM_MODELS", HERE / "models.example.json"))
+registry = Registry(ROOT, json.loads(seed_file.read_bytes()))
+if seed_file == ROOT / "models.json":
+    atomic(seed_file, b"{}")
+profile_lock = asyncio.Lock()
 sessions = {}
 attempts = {}
 processes = {}
@@ -130,6 +112,59 @@ async def guard(req, handler):
 
 async def action(r):
     d = await r.json()
+    check(isinstance(d, dict))
+    if d.get("op") in ("profile", "profile_delete", "project", "model"):
+        async with profile_lock:
+            return await dispatch(r, d)
+    return await dispatch(r, d)
+
+
+async def manage_profile(r, u, d):
+    op = d["op"]
+    old = d.get("original", "")
+    previous = registry.models.get(old)
+    check(not old or previous is not None, "配置不存在，请刷新页面")
+    if op in ("profile_list", "profile_test"):
+        entry = candidate(d, previous)
+        audit(u, None, op)
+        result = await probe(entry, op == "profile_list")
+        allow(user(r)["admin"])
+        return web.json_response(result, headers={"Cache-Control": "no-store"})
+    refs = (
+        rows("select id,name from projects where profile=? order by id", old)
+        if old
+        else []
+    )
+    if op == "profile_delete":
+        check(previous, "请选择模型")
+        if refs:
+            raise web.HTTPConflict(
+                text="请先切换以下项目的模型：" + "、".join(p["name"] for p in refs)
+            )
+        registry.update(old, None, None)
+    else:
+        name = d["name"].strip()
+        check(
+            name and len(name) <= 80 and (name == old or name not in registry.models),
+            "配置名称为空或已存在",
+        )
+        check(not refs or name == old, "项目正在引用该名称，请先切换模型再改名")
+        entry = candidate(d, previous)
+        async with AsyncExitStack() as stack:
+            for p in refs:
+                await stack.enter_async_context(
+                    locks.setdefault(p["id"], asyncio.Lock())
+                )
+            for p in refs:
+                check(not busy(p["id"]), p["name"] + " 仍有任务，请结束后修改")
+            for p in refs:
+                await stop(p["id"])
+            registry.update(old, name, entry)
+    audit(u, None, "profile_edit" if old and op == "profile" else op)
+    return web.json_response(True)
+
+
+async def dispatch(r, d):
     op = d["op"]
     if op == "login":
         check(isinstance(d["password"], str) and len(d["password"]) <= 256)
@@ -192,23 +227,8 @@ async def action(r):
         db.execute("update projects set engine=? where id=?", (d["engine"], pid))
     else:
         allow(u["admin"])
-        if op == "profile":
-            name = d["name"].strip()
-            check(name and len(name) <= 80 and name not in models, "名称为空或已存在")
-            entry = dict(
-                provider=d["provider"],
-                model=d["model"].strip(),
-                base_url=d["base_url"].strip(),
-                api_key=d["api_key"],
-                local=d["scope"] == "local",
-                vision=d["vision"] == "yes",
-                ego_options=int(d["ego_options"]),
-            )
-            validate_model(entry)
-            tmp = profiles_file.with_suffix(".new")
-            tmp.write_text(json.dumps({**custom, name: entry}))
-            tmp.replace(profiles_file)
-            custom[name] = models[name] = entry
+        if op in ("profile", "profile_delete", "profile_test", "profile_list"):
+            return await manage_profile(r, u, d)
         elif op in ("project", "user"):
             name = d["name"].strip()
             check(1 <= len(name) <= 80)
@@ -218,7 +238,10 @@ async def action(r):
                     (name, password(d["password"])),
                 )
             else:
-                check(d["profile"] in models and d["engine"] in ("playwright", "ego"))
+                check(
+                    d["profile"] in registry.models
+                    and d["engine"] in ("playwright", "ego")
+                )
                 pid = db.execute(
                     "insert into projects(name,engine,profile) values(?,?,?) returning id",
                     (name, d["engine"], d["profile"]),
@@ -230,7 +253,7 @@ async def action(r):
             )
             revoke(uid)
         elif op == "model":
-            check(d["profile"] in models)
+            check(d["profile"] in registry.models)
             async with locks.setdefault(pid, asyncio.Lock()):
                 check(not busy(pid), "项目仍有任务，请结束后切换")
                 await stop(pid)
@@ -254,13 +277,28 @@ async def state(r):
         if u["admin"]:
             p["role"] = "manager"
         p["active"] = p["id"] in processes
-        p["model"] = models.get(p["profile"], {}).get("model", "配置缺失")
+        p["model"] = registry.models.get(p["profile"], {}).get("model", "配置缺失")
     managed = [p["id"] for p in ps if p["role"] == "manager"]
     return web.json_response(
         dict(
             user=dict(u),
             projects=ps,
-            models=list(models) if u["admin"] else [],
+            profiles=[
+                dict(
+                    name=name,
+                    provider=m["provider"],
+                    base_url=m["base_url"],
+                    model=m["model"],
+                    has_key=bool(m.get("api_key")),
+                    local=m.get("local", False),
+                    vision=m.get("vision", m["provider"] == "vllm"),
+                    ego_options=m.get("ego_options", 16),
+                )
+                for name, m in registry.models.items()
+            ]
+            if u["admin"]
+            else [],
+            models=list(registry.models) if u["admin"] else [],
             users=rows("select id,name,enabled,admin from users")
             if u["admin"] or managed
             else [],
@@ -316,9 +354,9 @@ async def start(pid):
         if pid in processes and processes[pid][0].returncode is None:
             return processes[pid][1:]
         p = one("select * from projects where id=?", pid)
-        if p["profile"] not in models:
+        if p["profile"] not in registry.models:
             raise web.HTTPServiceUnavailable(text="模型配置缺失")
-        m = models[p["profile"]]
+        m = registry.models[p["profile"]]
         home = ROOT / str(pid) / "home"
         home.mkdir(parents=True, exist_ok=True)
         project = work(pid)

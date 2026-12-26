@@ -13,6 +13,7 @@ button,a{cursor:pointer;text-decoration:none;font-weight:550}a,button.primary{co
 button:hover,a:hover{filter:brightness(.91)}small,summary{color:#546c86}summary{cursor:pointer;margin-top:16px}
 label{display:grid;gap:6px}form{margin:12px 0;align-items:end}em{color:#086a5a;background:#dff7ee;font-size:13px;padding:3px 9px;border-radius:10px;font-style:normal}
 .login{max-width:420px;margin:9vh auto}.login form{display:grid;gap:18px}#msg{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#94382d;color:white;border-radius:10px;padding:12px 20px}#msg:empty{display:none}
+[hidden]{display:none!important}.service{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px;padding:16px 0;border-top:1px solid #e0e7ef;overflow-wrap:anywhere}.service output{grid-column:1/-1}.used{color:#526981;font-size:13px}.danger,.bad{color:#ae2d22}button:disabled,input:disabled,input:read-only{opacity:.55;cursor:default}#editor{display:grid;background:#f5f8fc;border-radius:10px;padding:18px}#editor h2{margin:0}.fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;align-items:end}.fields>*{min-width:0}.fields input,.fields select{min-width:0}.clear{display:flex;align-items:center;padding-bottom:9px}#choices{margin-top:6px}output{color:#086a5a;font-weight:550}#editor .row{justify-content:flex-start}@media(max-width:740px){.fields,.service{grid-template-columns:1fr}main,section{padding:12px}.service .row{justify-content:flex-start;gap:6px}}
 </style>
 <header><div><strong>HERCULES　/　团队测试台</strong><span id="who"></span></div></header>
 <main id="root">正在加载…</main><div id="msg" role="alert"></div>
@@ -27,11 +28,91 @@ const username='<label>名称<input name="name" maxlength="80" required></label>
 function form(op,fields,label,pid='',uid=''){
  return '<form data-op="'+op+'" data-pid="'+pid+'" data-uid="'+uid+'">'+fields+'<button class="primary">'+label+'</button></form>'
 }
+function modelPanel(entries,projects){
+ const usage=name=>projects.filter(p=>p.profile===name).map(p=>p.name)
+ const items=entries.map((m,i)=>{
+   const used=usage(m.name)
+   return '<div class="service"><div><b>'+esc(m.name)+'</b> <small>'+esc(m.provider)+'</small> <em>'+(m.vision?'视觉':'文本')+'</em><div>'+esc(m.model)+'</div><small>'+esc(m.base_url)+' · '+(m.local?'内网':'外部')+' · '+(m.has_key?'密钥已加密':'未设置密钥')+'</small><div class="used">'+(used.length?'使用项目 · '+esc(used.join('、')):'未被项目使用')+'</div></div>'+
+     '<div class="row"><button data-test="'+i+'">测试连接</button><button data-edit="'+i+'">编辑</button><button class="danger" data-delete="'+i+'" '+(used.length?'disabled title="请先在项目设置中切换模型"':'')+'>删除</button></div><output aria-live="polite"></output></div>'
+ }).join('')
+ return '<section id="services"><div class="row"><h2>模型服务管理 <small>'+entries.length+'</small></h2><button id="addService">＋ 添加模型服务</button></div>'+items+
+ '<form id="editor" data-op="profile" hidden><h2 id="editTitle"></h2><div class="fields">'+
+ '<label>配置名称<input name="name" required maxlength="80" placeholder="例如 Qwen4"></label><label>服务类型'+select('provider',{'vllm':'vLLM','openai-compatible':'OpenAI 兼容'})+'</label>'+
+ '<label>Base URL<input type="url" name="base_url" required placeholder="http://模型服务器:8000/v1"></label><label>服务范围'+select('scope',{local:'可信局域网',remote:'外部服务 · HTTPS'})+'</label>'+
+ '<label>API Key<input type="password" name="api_key" autocomplete="new-password" placeholder="无认证可留空"></label><label class="clear"><input type="checkbox" name="clear_key">清除已保存的密钥</label>'+
+ '<label>模型名<input name="model" required placeholder="可手动填写或从列表选择"></label><div><button type="button" id="discover">获取模型列表</button> <select id="choices" aria-label="可用模型" hidden></select></div>'+
+ '<label>输入类型'+select('vision',{no:'仅文本',yes:'允许发送截图'})+'</label><label>Ego 每组候选上限<input type="number" min="8" max="128" value="16" name="ego_options" required></label></div>'+
+ '<small id="hint"></small><small>仅对受信任的服务开启截图。测试连接会发送一条简短文本请求，可能产生费用。更改地址后需重新填写或清除密钥。</small>'+
+ '<output aria-live="polite"></output><div class="row"><button class="primary">保存配置</button><button type="button" id="probe">测试连接</button><button type="button" id="cancelEdit">取消</button></div></form></section>'
+}
+function wireModels(entries,projects){
+ const panel=document.querySelector('#services'), f=panel.querySelector('form'), field=k=>f.elements.namedItem(k)
+ const choices=f.querySelector('#choices'),out=f.querySelector('output')
+ let original='', serial=0
+ const data=()=>({...Object.fromEntries(new FormData(f)),original})
+ function status(node,s,bad=false){node.textContent=s;node.className=bad?'bad':''}
+ function reset(){serial++;choices.hidden=true;choices.replaceChildren();status(out,'')}
+ function edit(m,scroll=true){
+   reset(); f.reset(); f.hidden=false; original=m?.name||''
+   const used=!!m&&projects.some(p=>p.profile===m.name)
+   f.querySelector('#editTitle').textContent=m?'编辑模型服务':'添加模型服务'
+   field('name').readOnly=used
+   field('api_key').disabled=false
+   field('api_key').placeholder=m?.has_key?'留空保留原密钥':'无认证可留空'
+   field('clear_key').disabled=!m?.has_key
+   f.querySelector('#hint').textContent=used?'配置名称被项目引用，暂不可改名。保存将重启关联的空闲项目服务，有未完成任务时无法保存。':''
+   if(m)for(const k of ['name','provider','base_url','model','scope','vision','ego_options'])field(k).value=m[k]
+   if(scroll){f.scrollIntoView({block:'nearest'});field(used?'base_url':'name').focus()}
+ }
+ function saved(i){
+   const m=entries[i]
+   return {...m,original:m.name,scope:m.local?'local':'remote',vision:m.vision?'yes':'no'}
+ }
+ async function call(d,node,btn){
+   const ticket=node===out?++serial:0
+   btn.disabled=true;status(node,'请求中…')
+   try{
+     const res=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(d)})
+     if(!res.ok)throw Error(await res.text())
+     const x=await res.json()
+     if(ticket&&ticket!==serial)return
+     if(d.op==='profile_list'){
+       choices.replaceChildren(new Option('请选择模型',''),...x.models.map(v=>new Option(v,v)))
+       choices.hidden=false
+       if(!field('model').value)field('model').value=x.models[0]
+       choices.value=x.models.includes(field('model').value)?field('model').value:''
+       status(node,'获取到 '+x.models.length+' 个模型，可从列表选择。')
+     }else if(d.op==='profile_test')status(node,'文本连接成功 · '+x.ms+' ms')
+     else await render()
+   }catch(e){if(!ticket||ticket===serial)status(node,e.message||'请求失败',true)}
+   finally{btn.disabled=false}
+ }
+ panel.querySelector('#addService').onclick=()=>edit()
+ panel.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>edit(saved(b.dataset.edit)))
+ panel.querySelectorAll('[data-test]').forEach(b=>b.onclick=()=>call({...saved(b.dataset.test),op:'profile_test'},b.closest('.service').querySelector('output'),b))
+ panel.querySelectorAll('[data-delete]').forEach(b=>b.onclick=()=>{
+    const name=entries[b.dataset.delete].name
+    if(confirm('确定删除模型服务「'+name+'」及其密钥？'))call({op:'profile_delete',original:name},b.closest('.service').querySelector('output'),b)
+ })
+ f.oninput=e=>{if(e.target!==choices)reset()}
+ field('clear_key').onchange=()=>{field('api_key').disabled=field('clear_key').checked;field('api_key').value=''}
+ choices.onchange=()=>{if(choices.value)field('model').value=choices.value;status(out,'')}
+ f.querySelector('#cancelEdit').onclick=()=>{reset();f.reset();f.hidden=true}
+ f.querySelector('#discover').onclick=e=>{
+   if(field('base_url').reportValidity()){reset();call({...data(),op:'profile_list'},out,e.currentTarget)}
+ }
+ f.querySelector('#probe').onclick=e=>{
+   if(field('base_url').reportValidity()&&field('model').reportValidity())call({...data(),op:'profile_test'},out,e.currentTarget)
+ }
+ f.onsubmit=e=>{e.preventDefault();e.stopPropagation();call({...data(),op:'profile'},out,f.querySelector('.primary'))}
+ if(!entries.length)edit(null,false)
+}
+
 async function render(){
  const r=await fetch('/state',{cache:'no-store'})
  who.textContent=''
  if(!r.ok){root.innerHTML='<section class="login"><h1>登录工作台</h1>'+form('login',username+pwd,'登录')+'</section>';return}
- const {user,projects,models,users,grants}=await r.json()
+ const {user,projects,models,users,grants,profiles:entries}=await r.json()
  const admin=user.admin,profiles=x=>select('profile',Object.fromEntries(models.map(m=>[m,m])),x)
  const people=Object.fromEntries(users.filter(u=>!u.admin).map(u=>[u.id,u.name]))
  who.innerHTML=esc(user.name)+'　<button id="out">退出</button>'
@@ -45,13 +126,10 @@ async function render(){
  }).join('')+'</div>'+(projects.length?'':'<p>暂无项目，请创建项目或联系管理员授权。</p>')+
  (admin?'<section><h2>新建项目</h2>'+(models.length?form('project',username+'<label>模型配置'+profiles()+'</label><label>默认执行引擎'+engines()+'</label>','创建项目'):'<p>请先在下方添加模型服务。</p>')+
  '<small>可在下方添加模型服务，或在服务器 models.json 中预设。选择外部服务会将测试内容和可能的页面截图发往该服务。</small></section>'+
-  '<section><details '+(models.length?'':'open')+'><summary>添加模型服务（仅系统管理员）</summary>'+form('profile',username+select('provider',{'vllm':'vLLM','openai-compatible':'OpenAI 兼容'})+
- '<label>Base URL<input type="url" name="base_url" placeholder="https://…/v1" required></label><label>模型名<input name="model" required></label><label>API Key<input name="api_key" type="password" autocomplete="off"></label>'+
- select('scope',{remote:'外部服务 · HTTPS',local:'可信局域网'})+select('vision',{no:'仅文本',yes:'允许发送截图'})+
- '<label>Ego 每组候选上限<input name="ego_options" type="number" min="8" max="128" value="16" required></label>','保存配置')+
- '<small>配置保存在服务器数据卷。勾选视觉前，请确认服务具备多模态能力，且项目允许向该服务发送截图。</small></details></section>'+
+  modelPanel(entries,projects)+
  '<section><h2>账号管理</h2>'+form('user',username+pwd,'添加用户')+users.filter(u=>!u.admin).map(u=>'<div class="row">'+esc(u.name)+form('toggle','',u.enabled?'停用':'启用','',u.id)+'</div>').join('')+'</section>':'')+
  '<section><details><summary>修改我的密码</summary>'+form('password',pwd,'修改并重新登录')+'</details></section>'
+ if(admin)wireModels(entries,projects)
  document.querySelector('#out').onclick=()=>send({op:'logout'})
 }
 async function send(data){

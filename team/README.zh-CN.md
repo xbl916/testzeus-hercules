@@ -37,7 +37,7 @@ vi team/models.json
 bash team/up.sh
 ```
 
-也可以在管理首页添加服务，按项目选择。支持 `vllm`、`openai-compatible`，调用 OpenAI Chat Completions，使用 Bearer 密钥。模型需能遵循结构化输出要求。仅提供 Responses API、特殊签名或私有协议的服务需要额外适配。远端服务请使用 HTTPS。只为自己控制的内网地址设置 local=true。选择远程模型会将测试内容发送给该服务，视觉模式下可能包含敏感页面截图。
+系统管理员可在首页的模型服务管理中添加、编辑、获取模型列表、测试文本连接和删除配置。已被引用的配置须先切换全部相关项目后才能删除。支持 `vllm`、`openai-compatible`，调用 OpenAI Chat Completions，使用 Bearer 密钥。模型需能遵循结构化输出要求。仅提供 Responses API、特殊签名或私有协议的服务需要额外适配。远端服务请使用 HTTPS。只为自己控制的内网地址设置 local=true。选择远程模型会将测试内容发送给该服务，视觉模式下可能包含敏感页面截图。
 
 配置字段 vision 控制默认图片能力，vLLM 默认打开，其他兼容服务默认关闭。开通前核实模型可接收 image_url 数据。Hercules 仍按任务、模型能力缓存和外发策略决定使用图片的时机。ego_options 控制 Ego 模式下本地决策器每组候选上限（8～128，默认16），文字预算仍会触发分组。建议先用同一套用例实测16和32。MODEL_PARALLEL 在 team/.env 中设置跨项目 Chat Completions 并发，默认1，不控制外部 DSH 请求或模型发现请求。
 
@@ -73,7 +73,7 @@ GitHub Actions 在镜像构建完成后执行上述两个 Python 自检和 Compo
 上线前再用自己的模型跑一条登录和退出用例，观察登录状态、运行步骤、截图、暂停后人工输入、恢复执行及录像回放。检查模型服务是否收到预期图像请求。模型服务不支持图片时新增仅文本配置并切换模型。
 
 - 使用 team/compose.yaml。根目录 compose.yaml 仍是原版。团队镜像未捆绑原版可选 nuclei 扫描器。
-- 用户和项目映射在命名卷 /data/team.db，平台新增模型在 /data/profiles.json，初始配置从 team/models.json 只读挂载。密钥在服务器文件内明文存储，文件及备份均需限制访问。切换模型会重启空闲项目服务，未结束的任务需先处理。空闲约30分钟后回收无任务进程。
+- 用户和项目映射在命名卷 /data/team.db，平台新增模型在 /data/profiles.json，初始配置从 team/models.json 只读挂载。RC5 起模型配置自动加密，team/compose.yaml 的主密钥为 /data/.profiles.key，独立部署的主密钥为 ./secrets/profiles.key。请备份配套密钥。只读输入文件里的原始明文请在确认迁移后手动清除，后续使用网页编辑。切换模型会重启空闲项目服务，未结束的任务需先处理。空闲约30分钟后回收无任务进程。
 - 每个项目的 /data/编号/home 存放私有配置和服务日志，/data/编号/work/.hercules 存放用例、环境、历史和 runs。备份前停止服务，备份整个 state 卷和 team/.env、team/models.json。不要使用 docker compose down -v，除非确实要销毁数据。
 - 更新前备份，记录 git rev-parse HEAD，拉取 team-v1，按需设置 TEAM_IMAGE 后再次运行 bash team/up.sh。回退时指定已验证的旧版本镜像，涉及数据格式变化时一并恢复备份。
 - 权限由网关和项目独立目录提供，所有进程在同一容器与系统用户下运行，不能作为不可信租户的安全沙箱。项目管理员可管理其项目测试目标，建议限制容器出口，使用测试账号，禁止访问生产凭据。当前只运行一个网关副本，会话在服务重启后失效。

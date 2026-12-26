@@ -13,6 +13,7 @@ services:
       - no-new-privileges:true
     volumes:
       - ./data:/data
+      - ./secrets:/keys
       - type: bind
         source: ./models.json
         target: /config/models.json
@@ -22,7 +23,8 @@ services:
     entrypoint: ["python", "-c"]
     command:
       - |
-        import json, os, pwd, tempfile
+        import json, os, pwd
+        from team.profiles import Registry, atomic
         from pathlib import Path
         user = pwd.getpwnam('hercules')
         raw = Path('/config/models.json').read_bytes()
@@ -32,12 +34,15 @@ services:
         for item in profiles.values():
             if any(v in item.get(k, '') for k,v in [('model','YOUR_SERVED_MODEL_NAME'),('base_url','YOUR_VLLM_HOST')]):
                 raise ValueError('请先替换 models.json 中的模型名和服务地址占位符')
-        os.chmod('/data', 0o700)
-        os.chown('/data', user.pw_uid, user.pw_gid)
-        with tempfile.NamedTemporaryFile(dir='/data', delete=False) as f:
-            f.write(raw)
-            os.fchown(f.fileno(), user.pw_uid, user.pw_gid)
-        os.replace(f.name, '/data/models.json')
+        for directory in ('/data', '/keys'):
+            os.chmod(directory, 0o700)
+            os.chown(directory, user.pw_uid, user.pw_gid)
+        os.setgroups([])
+        os.setgid(user.pw_gid)
+        os.setuid(user.pw_uid)
+        os.environ['TEAM_PROFILE_KEY_FILE'] = '/keys/profiles.key'
+        Registry(Path('/data'), profiles)
+        atomic(Path('/data/models.json'), b'{}')
         print('Hercules data directory ready')
 
   platform:
@@ -57,12 +62,14 @@ services:
       TEAM_IMPORT_SQLITE: "${TEAM_IMPORT_SQLITE:-0}"
       TEAM_DATA: /data
       TEAM_MODELS: /data/models.json
+      TEAM_PROFILE_KEY_FILE: /keys/profiles.key
       TEAM_BIND: 0.0.0.0
       HERCULES_TELEMETRY: "0"
     ports:
       - "${BIND_IP:-127.0.0.1}:${PORT:-7373}:7373"
     volumes:
       - ./data:/data
+      - ./secrets:/keys:ro
     stop_grace_period: 40s
     security_opt:
       - no-new-privileges:true

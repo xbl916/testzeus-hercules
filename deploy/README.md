@@ -18,9 +18,20 @@ docker compose up -d
 
 ## 2. 在网页添加模型或用文件预设
 
-用 admin 登录团队首页，在「添加模型服务（仅系统管理员）」填写名称、服务类型、Base URL、模型名和可选密钥。内网 vLLM 选择「可信局域网」，多模态测试选择「允许发送截图」，点击「保存配置」。创建项目时选择模型，已有项目在任务结束后通过「项目设置与成员 → 切换模型」更换。
+用 admin 登录团队首页，打开「模型服务管理」。只有系统管理员可操作。
 
-网页新增的配置保存在 ./data/profiles.json，密钥以明文存储，请限制文件和备份的访问权限。网页暂不支持原地编辑、删除或测试连接。参数变化时可用新名称添加后切换项目。选用文件预设时，将 models.json.example 复制为 models.json 并修改下列字段。请勿与网页配置重名。
+1. 选择「添加模型服务」，填写配置名称、服务类型、Base URL 和可选 API Key。内网 vLLM 选择「可信局域网」。外部服务须使用 HTTPS。
+2. 点击「获取模型列表」请求 Base URL 下的 `/models`，选择返回的模型 ID。没有此接口时可手动填写。多模态服务需要选择「允许发送截图」。
+3. 「测试连接」用当前表单或已保存配置向 `/chat/completions` 发一条短文本，可能产生费用。它检查文本请求及响应格式，不验证图片或工具调用。保存后在新建项目时选择，已有项目通过「项目设置与成员 → 切换模型」更换。
+4. 编辑时密钥留空保留原值，填写则替换。明确勾选后才能清除旧密钥。更换服务地址时请重新输入密钥或清除。已绑定项目的名称锁定，其他参数可在所有关联任务结束后修改，关联服务会在下次访问重新启动。删除前须先切换全部引用项目。
+
+### 密钥与升级
+
+独立部署使用 Fernet 加密整个模型配置文件 `./data/profiles.json`。初始化容器在 `./secrets/profiles.key` 生成主密钥，平台只读挂载。请将密钥和数据分开保管，限制宿主机和备份访问权限。丢失主密钥无法解密，若提示密钥缺失或不匹配，请恢复对应备份。网页传输需要另行配置 HTTPS。
+
+从 RC4 升级请先停服备份，**同时更新两份 Compose 文件和 .env 的 TEAM_IMAGE**，保留原数据、数据库和 .env 其他设置。首次启动会导入旧 profiles.json 和预设并加密。先确认服务可用，再把宿主机旧 models.json 内容改成 `{}`，清理明文副本并按需轮换旧密钥。宿主机输入文件只读挂载，程序不会改写它。回滚旧版必须配套恢复旧数据。
+
+推荐直接在网页录入密钥。若使用文件预设，可将 models.json.example 复制为 models.json，按下表修改，api_key 留空，在网页补填。每次初始化只导入新名称，已有配置以网页为准，网页删除后原预设不会自动复活。
 
 | 字段 | 填写方式 |
 | --- | --- |
@@ -58,6 +69,6 @@ docker compose logs --tail 80 init platform
 
 - 用户、项目、权限、审计、任务队列与历史事件使用所选数据库。用例、配置、截图、录像和报告证据在 `./data`，内置 PostgreSQL 在 `./pgdata`。保持单个 platform 实例。
 - 备份时先结束任务，执行 `docker compose down`，保留文件权限并备份整个目录（含隐藏文件）。外部数据库还需同步执行 pg_dump。恢复时使用同一时点的数据和数据库，保留 `data/.postgres-id`。
-- 更新模型后执行 `docker compose down && docker compose up -d`。升级前先备份，在 .env 修改 TEAM_IMAGE 为已发布标签，执行 `docker compose pull && docker compose up -d`。
-- 旧独立部署升级时先停服备份。保留原目录、models.json、data、pgdata 和原数据库密码。将旧 hercules.env 中的 ADMIN_PASSWORD、MODEL_PARALLEL、PUBLIC_ORIGIN 合并到原 .env，按模板补齐 COMPOSE_FILE、BIND_IP 等选项。先选原数据库类型。替换两份 Compose 后再启动。旧的 team/up.sh 命名卷不会自动导入本目录。
+- 新增文件预设后执行 `docker compose down && docker compose up -d`。升级前先备份，在 .env 修改 TEAM_IMAGE 为已发布标签，执行 `docker compose pull && docker compose up -d`。
+- 旧独立部署升级时先停服备份。保留原目录、models.json、secrets、data、pgdata 和原数据库密码。将旧 hercules.env 中的 ADMIN_PASSWORD、MODEL_PARALLEL、PUBLIC_ORIGIN 合并到原 .env，按模板补齐 COMPOSE_FILE、BIND_IP 等选项。先选原数据库类型。替换两份 Compose 后再启动。旧的 team/up.sh 命名卷不会自动导入本目录。
 - SQLite 迁移到 PostgreSQL 时，先在原配置下停服备份。保留原 data，按上表选择新的空库，临时设 `TEAM_IMPORT_SQLITE=1` 后启动。核对账号、权限和历史报告后改回 0 并再次执行 `docker compose up -d`。原 SQLite 文件不再更新。回滚需恢复迁移前整套备份，后续变更不会写回旧库。

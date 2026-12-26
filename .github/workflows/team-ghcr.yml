@@ -2,6 +2,7 @@ name: Hercules Team GHCR
 on:
   push:
     tags: ['team-v*']
+    branches: [team-v1]
 
 permissions: {}
 concurrency:
@@ -9,7 +10,28 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The connector can commit but cannot create tag refs. Use a single guarded
+  # bootstrap push. GITHUB_TOKEN-created tags do not fire a second workflow.
+  bootstrap:
+    if: github.ref == 'refs/heads/team-v1' && github.event.head_commit.message == 'Release team-v1.0.0-rc.5'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create the initial tag without moving an existing tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/git"
+          tag=team-v1.0.0-rc.5
+          if ! gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"; then
+            test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
+          fi
+
   publish:
+    needs: bootstrap
+    if: "!cancelled() && (github.ref_type == 'tag' || needs.bootstrap.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 50
     outputs:
@@ -27,6 +49,7 @@ jobs:
         run: |
           set -euo pipefail
           version="$GITHUB_REF_NAME"
+          if [[ "$GITHUB_REF_TYPE" == branch ]]; then version=team-v1.0.0-rc.5; fi
           [[ "$version" =~ ^team-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hercules-team" >> "$GITHUB_ENV"
@@ -42,7 +65,7 @@ jobs:
       - name: Test the exact image before login
         run: |
           set -euo pipefail
-          for check in team.probe team.check; do
+          for check in team.probe team.check team.check_profiles; do
             docker run --rm --shm-size=2g --entrypoint python "$IMAGE:$VERSION" -m "$check"
           done
       - name: Test deployment with Compose
@@ -64,12 +87,31 @@ jobs:
           dc() { docker compose -p pgsmoke -f compose.yaml -f postgres.yaml "$@"; }
           trap 'dc down -v' EXIT
           dc up -d --wait --wait-timeout 120 postgres
-          for suite in check check_import; do
+          for suite in check check_import check_profiles; do
             dc exec -T postgres createdb -U hercules "$suite"
             dc run --rm --no-deps -e TEAM_DATABASE_URL="postgresql://hercules:$PG_PASSWORD@postgres:5432/$suite" -e TEAM_TEST_EMPTY_DB=1 --entrypoint python platform -m "team.$suite"
           done
           dc up -d --wait --wait-timeout 90
           curl -fsS http://127.0.0.1:7373/healthz | grep -qx ok
+      - name: Verify standalone initialization and encrypted RC4 migration
+        run: |
+          set -euo pipefail
+          tmp=$(mktemp -d)
+          cp -r deploy "$tmp/"
+          cd "$tmp/deploy"
+          export TEAM_IMAGE="$IMAGE:$VERSION"
+          bash init.sh
+          mkdir data
+          cp models.json.example data/profiles.json
+          sed -i 's/YOUR_VLLM_HOST/example.invalid/;s/YOUR_SERVED_MODEL_NAME/check/;s/"api_key": ""/"api_key": "migration-marker"/' data/profiles.json
+          dc() { docker compose -p standalone -f docker-compose.sqlite.yml "$@"; }
+          trap 'dc down' EXIT
+          for attempt in 1 2; do
+            dc up -d --no-build --pull never
+            curl -fsS --retry 12 --retry-all-errors --retry-delay 2 http://127.0.0.1:7373/healthz | grep -qx ok
+            dc exec -T platform python -c 'from pathlib import Path; from team.profiles import Registry; assert Registry(Path("/data"), {}).models["Qwen4"]["api_key"]=="migration-marker"; assert "migration-marker" not in Path("/data/profiles.json").read_text()'
+            dc down
+          done
       - name: Login and push verified version
         env:
           GH_TOKEN: ${{ github.token }}
