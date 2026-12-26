@@ -87,6 +87,6 @@ git tag team-v1.0.0-rc.3
 git push origin refs/tags/team-v1.0.0-rc.3
 ```
 
-在 [Actions](https://github.com/xbl916/testzeus-hercules/actions) 查看 Hercules Team GHCR。自检通过后发布标签同名镜像，只有 team-v数字.数字.数字 格式的正式版额外更新 latest。每次发布使用新标签。首个候选版由指定发布提交自动创建标签并在同一次工作流发布，避免令牌创建的标签不触发后续事件。
+在 [Actions](https://github.com/xbl916/testzeus-hercules/actions) 查看 Hercules Team GHCR。自检通过后发布标签同名镜像，只有 team-v数字.数字.数字 格式的正式版额外更新 latest。每次发布使用新标签。如 GHCR 发布失败，可从对应 Actions 运行页下载保留 7 天的离线包，解压后执行 `sha256sum -c SHA256SUMS` 和 `docker load -i hercules-team.tar.gz`。已配置账号和 models.json 的服务器可在 team 目录指定已载入的 TEAM_IMAGE，执行 `docker compose up -d --no-build --pull never --wait`。
 
 部署其他版本时在 team/.env 中增加 `TEAM_IMAGE=ghcr.io/xbl916/hercules-team:team-v1.0.0-rc.3`（仅在对应版本已发布后），重新执行 `bash team/up.sh`。直接使用 Compose 时请保留原来的数据卷、.env 和 models.json，并保持与启动脚本一致的 TEAM_GID。根目录原版服务和团队版相互独立。

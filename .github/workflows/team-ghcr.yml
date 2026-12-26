@@ -2,7 +2,6 @@ name: Hercules Team GHCR
 on:
   push:
     tags: ['team-v*']
-    branches: [team-v1]
 
 permissions: {}
 concurrency:
@@ -10,28 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The connector can commit but cannot create tag refs. Use a single guarded
-  # bootstrap push. GITHUB_TOKEN-created tags do not fire a second workflow.
-  bootstrap:
-    if: github.ref == 'refs/heads/team-v1' && github.event.head_commit.message == 'Release team-v1.0.0-rc.2'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - name: Create the initial tag without moving an existing tag
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          api="repos/$GITHUB_REPOSITORY/git"
-          tag=team-v1.0.0-rc.2
-          if ! gh api "$api/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"; then
-            test "$(gh api "$api/ref/tags/$tag" --jq .object.sha)" = "$GITHUB_SHA"
-          fi
-
   publish:
-    needs: bootstrap
-    if: "!cancelled() && (github.ref_type == 'tag' || needs.bootstrap.result == 'success')"
     runs-on: ubuntu-latest
     timeout-minutes: 50
     permissions:
@@ -45,7 +23,6 @@ jobs:
         run: |
           set -euo pipefail
           version="$GITHUB_REF_NAME"
-          if [[ "$GITHUB_REF_TYPE" == branch ]]; then version=team-v1.0.0-rc.2; fi
           [[ "$version" =~ ^team-v[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.-]+)?$ ]]
           echo "VERSION=$version" >> "$GITHUB_ENV"
           echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/hercules-team" >> "$GITHUB_ENV"
