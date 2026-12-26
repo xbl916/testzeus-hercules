@@ -1,10 +1,7 @@
 name: hercules-team
 services:
   platform:
-    build:
-      context: ..
-      dockerfile: team/Dockerfile
-    image: hercules-team:1
+    image: "${TEAM_IMAGE:-ghcr.io/xbl916/testzeus-hercules:team-v1.0.0-rc.1}"
     restart: unless-stopped
     shm_size: 2gb
     group_add: ["${TEAM_GID:-1000}"]

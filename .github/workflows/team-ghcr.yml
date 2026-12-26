@@ -81,7 +81,7 @@ jobs:
           trap 'docker logout ghcr.io' EXIT
           docker push "$IMAGE:$VERSION"
           docker buildx imagetools inspect "$IMAGE:$VERSION" >> "$GITHUB_STEP_SUMMARY"
-          if [[ "$VERSION" != *-*"-"* ]]; then
+          if [[ "$VERSION" =~ ^team-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
             docker push "$IMAGE:latest"
           fi

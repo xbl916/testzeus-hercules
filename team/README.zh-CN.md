@@ -4,7 +4,9 @@
 
 ## 1　启动
 
-准备 Linux、Git、Python 3、Docker Engine 和支持 `--wait` 的 Docker Compose v2。首次构建需联网下载基础镜像、Python 和 npm 依赖、Chromium 及字体。推理服务可以在另一台机器。
+默认镜像为 `ghcr.io/xbl916/testzeus-hercules:team-v1.0.0-rc.1`。新包首次发布后可能为私有。若拉取返回 denied，请使用有读包权限的 GitHub 账号执行 `docker login ghcr.io -u 用户名`，在密码提示下输入具备 read:packages 的 classic PAT。不要将令牌写入仓库。镜像发布使用 Actions 自动令牌，无需在仓库添加 PAT。
+
+准备 Linux、Git、Python 3、Docker Engine 和支持 `--wait` 的 Docker Compose v2。服务器只需拉取 GHCR 中的 Linux amd64 成品镜像，不需要编译。推理服务可以在另一台机器。
 
 ```bash
 git clone -b team-v1 --single-branch https://github.com/xbl916/testzeus-hercules.git
@@ -64,12 +66,27 @@ docker compose stop
 docker compose start
 ```
 
-构建时自动执行上述两个 Python 自检，失败会终止构建。probe 在真实 Chromium 页面填入文字、通过原生 LiveView 注入人工输入、点击保存并检查实时 JPEG 和录像。check 用临时目录、模拟模型服务和两个真实项目进程检查权限、API、WebSocket 结束事件、HTML 下载、React 路由和并发。自检不测试你的真实大模型。若容器不允许在构建环境启动 Chromium，请检查构建机进程、内存和共享内存限制。
+GitHub Actions 在镜像构建完成后执行上述两个 Python 自检和 Compose 启动检查。失败会阻止推送。probe 在真实 Chromium 页面填入文字、通过原生 LiveView 注入人工输入、点击保存并检查实时 JPEG 和录像。check 用临时目录、模拟模型服务和两个真实项目进程检查权限、API、WebSocket 结束事件、HTML 下载、React 路由和并发。自检不测试你的真实大模型。若容器不允许在构建环境启动 Chromium，请检查构建机进程、内存和共享内存限制。
 
 上线前再用自己的模型跑一条登录和退出用例，观察登录状态、运行步骤、截图、暂停后人工输入、恢复执行及录像回放。检查模型服务是否收到预期图像请求。模型服务不支持图片时新增仅文本配置并切换模型。
 
 - 使用 team/compose.yaml。根目录 compose.yaml 仍是原版。团队镜像未捆绑原版可选 nuclei 扫描器。
 - 用户和项目映射在命名卷 /data/team.db，平台新增模型在 /data/profiles.json，初始配置从 team/models.json 只读挂载。密钥在服务器文件内明文存储，文件及备份均需限制访问。切换模型会重启空闲项目服务，未结束的任务需先处理。空闲约30分钟后回收无任务进程。
 - 每个项目的 /data/编号/home 存放私有配置和服务日志，/data/编号/work/.hercules 存放用例、环境、历史和 runs。备份前停止服务，备份整个 state 卷和 team/.env、team/models.json。不要使用 docker compose down -v，除非确实要销毁数据。
-- 更新前备份，记录 git rev-parse HEAD，拉取 team-v1 后再次运行 bash team/up.sh。回退可切回记录的提交重新构建，涉及数据格式变化时一并恢复备份。
+- 更新前备份，记录 git rev-parse HEAD，拉取 team-v1，按需设置 TEAM_IMAGE 后再次运行 bash team/up.sh。回退时指定已验证的旧版本镜像，涉及数据格式变化时一并恢复备份。
 - 权限由网关和项目独立目录提供，所有进程在同一容器与系统用户下运行，不能作为不可信租户的安全沙箱。项目管理员可管理其项目测试目标，建议限制容器出口，使用测试账号，禁止访问生产凭据。当前只运行一个网关副本，会话在服务重启后失效。
+
+## 5　按标签发布镜像
+
+仅团队版标签触发版本发布。先确认 Fork 已允许 Actions，在包含本工作流的提交上创建一个新标签，例如下一次候选版：
+
+```bash
+git switch team-v1
+git pull --ff-only
+git tag team-v1.0.0-rc.2
+git push origin refs/tags/team-v1.0.0-rc.2
+```
+
+在 [Actions](https://github.com/xbl916/testzeus-hercules/actions) 查看 Hercules Team GHCR。自检通过后发布标签同名镜像，只有 team-v数字.数字.数字 格式的正式版额外更新 latest。每次发布使用新标签。首个候选版由指定发布提交自动创建标签并在同一次工作流发布，避免令牌创建的标签不触发后续事件。
+
+部署其他版本时在 team/.env 中增加 `TEAM_IMAGE=ghcr.io/xbl916/testzeus-hercules:team-v1.0.0-rc.2`（仅在对应版本已发布后），重新执行 `bash team/up.sh`。直接使用 Compose 时请保留原来的数据卷、.env 和 models.json，并保持与启动脚本一致的 TEAM_GID。根目录原版服务和团队版相互独立。

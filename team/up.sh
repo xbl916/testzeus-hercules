@@ -27,5 +27,6 @@ fi
 # Allow the container supplemental group to read only this config.
 if [[ "$(id -u)" == 0 ]]; then chgrp "$TEAM_GID" models.json; fi
 chmod 640 models.json
-docker compose --env-file .env -f compose.yaml up -d --build --wait
+docker compose --env-file .env -f compose.yaml pull platform
+docker compose --env-file .env -f compose.yaml up -d --no-build --pull never --wait
 docker compose --env-file .env -f compose.yaml port platform 7373

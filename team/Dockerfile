@@ -70,7 +70,7 @@ WORKDIR /srv
 COPY team/ /srv/team/
 ENV PYTHONPATH=/srv
 USER hercules
-RUN test -f team/vendor/ego-browser/dist/out/index.js && python -m team.probe && python -m team.check
+RUN test -f team/vendor/ego-browser/dist/out/index.js && python -c "import aiohttp, playwright, testzeus_hercules"
 EXPOSE 7373
 HEALTHCHECK --interval=20s --timeout=5s --start-period=10s CMD ["python","-c","import urllib.request; urllib.request.urlopen('http://127.0.0.1:7373/healthz', timeout=4)"]
 ENTRYPOINT ["/usr/bin/tini","--","python","-m","team.server"]
