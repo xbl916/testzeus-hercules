@@ -1,3 +1,5 @@
+**[Hercules 团队版 · 中文部署与使用说明](team/README.zh-CN.md)**　多用户、多项目、Ego / Playwright 与 OpenAI 兼容模型。运行 `bash team/up.sh`。
+
 <h1>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/hercules-by-testzeus-dark.svg">

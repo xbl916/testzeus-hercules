@@ -63,3 +63,8 @@ testzeus_hercules/ui/static/
 
 # Local run output from older versions
 /run_data/
+
+# Team deployment credentials
+/team/models.json
+/team/.env
+/team/data/

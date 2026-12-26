@@ -1,0 +1,16 @@
+{
+  "Qwen4": {
+    "provider": "vllm",
+    "base_url": "http://host.docker.internal:8000/v1",
+    "model": "Qwen3.5-VL",
+    "api_key": "",
+    "local": true
+  },
+  "OpenAI Compatible": {
+    "provider": "openai-compatible",
+    "base_url": "https://your-provider.example/v1",
+    "model": "replace-me",
+    "api_key": "",
+    "local": false
+  }
+}

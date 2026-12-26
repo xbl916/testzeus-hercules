@@ -1,0 +1,75 @@
+# Hercules 团队版 · 中文部署与使用说明
+
+基于 TestZeus Hercules 2.3.2（33a3d956），适用于同一可信团队的内网测试。使用内置 Agent，无需 DSH、OpenCode 或宿主桌面。团队入口由独立网关提供，原项目界面使用 React。每个项目按需启动一个只监听回环地址的 Hercules 服务。
+
+## 1　启动
+
+准备 Linux、Git、Python 3、Docker Engine 和支持 `--wait` 的 Docker Compose v2。首次构建需联网下载基础镜像、Python 和 npm 依赖、Chromium 及字体。推理服务可以在另一台机器。
+
+```bash
+git clone -b team-v1 --single-branch https://github.com/xbl916/testzeus-hercules.git
+cd testzeus-hercules
+bash team/up.sh
+```
+
+首次启动在终端依次输入 vLLM 的 Base URL（含 /v1，不含 /chat/completions）、对外模型名和密钥。密钥输入不回显。跨主机时使用推理机的局域网 IP，容器中 127.0.0.1 指自身。同机用 host.docker.internal 需要 vLLM 监听容器可达的地址。
+
+脚本默认在全部网卡发布 7373。浏览器打开 `http://服务器内网IP:7373/`，账号 **admin**。在服务器本机用以下命令查看首次生成的密码，登录后在首页修改。
+
+```bash
+grep '^ADMIN_PASSWORD=' team/.env
+```
+
+密码仅初始化空库。修改 .env 不会重置现有账号。请勿提交 .env、models.json、运行数据和日志。仅在可信内网测试，配置防火墙限制访问范围。对外使用前设置 TLS 反向代理，并在 team/.env 中设置 PUBLIC_ORIGIN 为浏览器访问的完整源（含协议及非默认端口，末尾无斜线），转发 WebSocket 并关闭 SSE 缓冲。只让代理访问时可设置 BIND_IP=127.0.0.1。修改后重新执行启动脚本。
+
+### 直接配置兼容服务
+
+若不使用 vLLM，可在首次运行前执行以下命令，编辑 JSON 仅保留实际使用的配置。
+
+```bash
+cp team/models.example.json team/models.json
+chmod 600 team/models.json
+vi team/models.json
+bash team/up.sh
+```
+
+也可以在管理首页添加服务，按项目选择。支持 `vllm`、`openai-compatible`，调用 OpenAI Chat Completions，使用 Bearer 密钥。模型需能遵循结构化输出要求。仅提供 Responses API、特殊签名或私有协议的服务需要额外适配。远端服务请使用 HTTPS。只为自己控制的内网地址设置 local=true。选择远程模型会将测试内容发送给该服务，视觉模式下可能包含敏感页面截图。
+
+配置字段 vision 控制默认图片能力，vLLM 默认打开，其他兼容服务默认关闭。开通前核实模型可接收 image_url 数据。Hercules 仍按任务、模型能力缓存和外发策略决定使用图片的时机。ego_options 控制 Ego 模式下本地决策器每组候选上限（8～128，默认16），文字预算仍会触发分组。建议先用同一套用例实测16和32。MODEL_PARALLEL 在 team/.env 中设置跨项目 Chat Completions 并发，默认1，不控制外部 DSH 请求或模型发现请求。
+
+## 2　账号和项目
+
+1. 管理员创建项目、选择模型和默认引擎，在账号管理里新建用户。密码至少12位。
+2. 在项目卡片展开“项目设置与成员”，选择账号和角色后更新。移除成员或停用账号会阻止后续访问。平台管理员可管理所有项目和模型。项目管理员可维护成员、环境和默认引擎，测试人员可创建编辑用例、发起测试、控制自己的任务。只读成员可查看用例和历史证据，禁止写入和实时画面。共享项目内的测试数据和报告对成员可见。
+3. 点击“进入项目”，在用例库创建用例或选择示例。先使用自己有权测试的演示站点和专用测试账号。项目侧栏可回到管理台。不同项目的 URL 带独立项目编号，可在不同标签页打开。
+4. 左侧选择“项目默认引擎”、Playwright 或 Ego。选择在当前标签页该项目内生效，对随后提交的单次、目录批量和重跑任务有效。选择后启动任务，已提交任务不随设置改变。探索任务及未改造的执行路径沿用原生逻辑。
+5. 运行详情查看实时画面。先暂停，再点接管，输入后交还并继续。控制权按用户在最近一次控制后保留30秒，遇到占用时等待释放。支持原版点击和输入。完整拖拽、剪贴板及 DSH 的 H.264 推流尚未移植。
+6. 完成后查看在线证据及录像，点击“下载独立 HTML 报告”。报告包含步骤、预期、实际、耗时和可用的普通截图（总预算12 MiB），不嵌入录像。原生 run.json、JUnit、其他附件仍在项目目录。敏感信息保护或关闭录像等设置可能让视频不可用。
+
+## 3　Ego 的范围
+
+Playwright 模式保留原版。Ego 是 Chromium 混合执行方式，使用 DSH 所带 MIT Ego SDK 的 snapshotRaw、click、fill，绑定当前 Playwright 页面 CDP 会话，无需暴露远程调试端口。以 Hercules 定位的真实节点取得 backendNodeId，再用 Ego 快照核验并操作。当前每次目标动作单独启动 Node 子进程。页面生命周期、候选定位、断言、特殊输入类型、导航和其他动作保留 Hercules 实现。自动填入后仍可能触发原生回读和补填。跨域 iframe、Shadow DOM 或页面重绘后找不到节点时可能失败，请检查现场后选择原版重跑，避免重复提交。尚未做速度承诺，也未复制整个 DSH Agent。
+
+上游运行时来源为 [dsh-ego-browser c6b72aad](https://github.com/omdsh-dev/dsh-ego-browser/tree/c6b72aad1409a2b8b0912fc7f7f1b69b0697f212/runtime)，见 [归属及授权](vendor/THIRD_PARTY_NOTICES.md)。使用其 MIT 运行时子集，未包含 DSH 插件主体。上游工具的 cdpOverride 接口属于内部实现，更新版本需重新执行探针。
+
+## 4　运维与验证
+
+```bash
+cd team
+docker compose ps
+docker compose logs --tail=100 platform
+docker compose exec platform python -m team.probe
+docker compose exec platform python -m team.check
+docker compose stop
+docker compose start
+```
+
+构建时自动执行上述两个 Python 自检，失败会终止构建。probe 在真实 Chromium 页面填入文字、通过原生 LiveView 注入人工输入、点击保存并检查实时 JPEG 和录像。check 用临时目录、模拟模型服务和两个真实项目进程检查权限、API、WebSocket 结束事件、HTML 下载、React 路由和并发。自检不测试你的真实大模型。若容器不允许在构建环境启动 Chromium，请检查构建机进程、内存和共享内存限制。
+
+上线前再用自己的模型跑一条登录和退出用例，观察登录状态、运行步骤、截图、暂停后人工输入、恢复执行及录像回放。检查模型服务是否收到预期图像请求。模型服务不支持图片时新增仅文本配置并切换模型。
+
+- 使用 team/compose.yaml。根目录 compose.yaml 仍是原版。团队镜像未捆绑原版可选 nuclei 扫描器。
+- 用户和项目映射在命名卷 /data/team.db，平台新增模型在 /data/profiles.json，初始配置从 team/models.json 只读挂载。密钥在服务器文件内明文存储，文件及备份均需限制访问。切换模型会重启空闲项目服务，未结束的任务需先处理。空闲约30分钟后回收无任务进程。
+- 每个项目的 /data/编号/home 存放私有配置和服务日志，/data/编号/work/.hercules 存放用例、环境、历史和 runs。备份前停止服务，备份整个 state 卷和 team/.env、team/models.json。不要使用 docker compose down -v，除非确实要销毁数据。
+- 更新前备份，记录 git rev-parse HEAD，拉取 team-v1 后再次运行 bash team/up.sh。回退可切回记录的提交重新构建，涉及数据格式变化时一并恢复备份。
+- 权限由网关和项目独立目录提供，所有进程在同一容器与系统用户下运行，不能作为不可信租户的安全沙箱。项目管理员可管理其项目测试目标，建议限制容器出口，使用测试账号，禁止访问生产凭据。当前只运行一个网关副本，会话在服务重启后失效。

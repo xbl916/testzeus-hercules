@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hercules · 团队测试台</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fa;color:#152840;font:15px/1.6 system-ui,sans-serif}
+header{background:#122942;color:white}main,header>div{max-width:1140px;margin:auto;padding:24px}
+header>div,.row,form{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header>div,.row{justify-content:space-between}strong{letter-spacing:2px}h1{font-size:27px}h2{font-size:19px;margin:0 0 14px}
+section,article{background:white;border:1px solid #dae2ed;padding:22px;border-radius:14px;margin-bottom:18px}
+.grid{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(365px,100%),1fr))}
+button,a,input,select{font:inherit;max-width:100%;padding:8px 13px;border-radius:7px;border:1px solid #cbd5df;background:white;color:#193453}
+button,a{cursor:pointer;text-decoration:none;font-weight:550}a,button.primary{color:white;background:#1763bd;border-color:#1763bd}
+button:hover,a:hover{filter:brightness(.91)}small,summary{color:#546c86}summary{cursor:pointer;margin-top:16px}
+label{display:grid;gap:6px}form{margin:12px 0;align-items:end}em{color:#086a5a;background:#dff7ee;font-size:13px;padding:3px 9px;border-radius:10px;font-style:normal}
+.login{max-width:420px;margin:9vh auto}.login form{display:grid;gap:18px}#msg{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#94382d;color:white;border-radius:10px;padding:12px 20px}#msg:empty{display:none}
+</style>
+<header><div><strong>HERCULES　/　团队测试台</strong><span id="who"></span></div></header>
+<main id="root">正在加载…</main><div id="msg" role="alert"></div>
+<script>
+const root=document.querySelector('main'),who=document.querySelector('#who'),msg=document.querySelector('#msg')
+const esc=x=>String(x).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';')
+const roles={manager:'项目管理员',tester:'测试人员',viewer:'只读成员',remove:'移除成员'}
+const select=(k,items,v)=>'<select name="'+k+'">'+Object.entries(items).map(([id,n])=>'<option value="'+esc(id)+'" '+(v==id?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>'
+const engines=x=>select('engine',{playwright:'Playwright',ego:'Ego · Chromium'},x)
+const pwd='<label>密码（至少 12 位）<input type="password" name="password" minlength="12" maxlength="256" required></label>'
+const username='<label>名称<input name="name" maxlength="80" required></label>'
+function form(op,fields,label,pid='',uid=''){
+ return '<form data-op="'+op+'" data-pid="'+pid+'" data-uid="'+uid+'">'+fields+'<button class="primary">'+label+'</button></form>'
+}
+async function render(){
+ const r=await fetch('/state',{cache:'no-store'})
+ who.textContent=''
+ if(!r.ok){root.innerHTML='<section class="login"><h1>登录工作台</h1>'+form('login',username+pwd,'登录')+'</section>';return}
+ const {user,projects,models,users,grants}=await r.json()
+ const admin=user.admin,profiles=x=>select('profile',Object.fromEntries(models.map(m=>[m,m])),x)
+ const people=Object.fromEntries(users.filter(u=>!u.admin).map(u=>[u.id,u.name]))
+ who.innerHTML=esc(user.name)+'　<button id="out">退出</button>'
+ root.innerHTML='<h1>我的项目　<small>'+projects.length+'</small></h1><div class="grid">'+projects.map(p=>{
+ const manage=p.role==='manager'
+ const list=grants.filter(g=>g.pid===p.id).map(g=>esc(people[g.uid])+' · '+roles[g.role]).join('　')
+ return '<article><div class="row"><h2>'+esc(p.name)+'</h2><em>'+roles[p.role]+'</em></div><p>'+esc(p.profile)+' · '+esc(p.model)+'</p><div class="row"><small>默认 '+esc(p.engine)+'　'+(p.active?'服务已启动':'按需启动')+'</small><a href="/p/'+p.id+'/">进入项目 →</a></div>'+
+ (manage?'<details><summary>项目设置与成员</summary>'+form('engine',engines(p.engine),'保存默认引擎',p.id)+
+ (admin?form('model',profiles(p.profile),'切换模型',p.id):'')+'<small>'+list+'</small>'+
+ (Object.keys(people).length?form('member',select('uid',people)+select('role',roles,'tester'),'更新成员',p.id):'')+'</details>':'')+'</article>'
+ }).join('')+'</div>'+(projects.length?'':'<p>暂无项目，请创建项目或联系管理员授权。</p>')+
+ (admin?'<section><h2>新建项目</h2>'+form('project',username+'<label>模型配置'+profiles()+'</label><label>默认执行引擎'+engines()+'</label>','创建项目')+
+ '<small>服务地址和密钥在服务器 models.json 中配置。选择外部服务会将测试内容和可能的页面截图发往该服务。</small></section>'+
+  '<section><details><summary>添加模型服务（仅系统管理员）</summary>'+form('profile',username+select('provider',{'vllm':'vLLM','openai-compatible':'OpenAI 兼容'})+
+ '<label>Base URL<input type="url" name="base_url" placeholder="https://…/v1" required></label><label>模型名<input name="model" required></label><label>API Key<input name="api_key" type="password" autocomplete="off"></label>'+
+ select('scope',{remote:'外部服务 · HTTPS',local:'可信局域网'})+select('vision',{no:'仅文本',yes:'允许发送截图'})+
+ '<label>Ego 每组候选上限<input name="ego_options" type="number" min="8" max="128" value="16" required></label>','保存配置')+
+ '<small>配置保存在服务器数据卷。勾选视觉前，请确认服务具备多模态能力，且项目允许向该服务发送截图。</small></details></section>'+
+ '<section><h2>账号管理</h2>'+form('user',username+pwd,'添加用户')+users.filter(u=>!u.admin).map(u=>'<div class="row">'+esc(u.name)+form('toggle','',u.enabled?'停用':'启用','',u.id)+'</div>').join('')+'</section>':'')+
+ '<section><details><summary>修改我的密码</summary>'+form('password',pwd,'修改并重新登录')+'</details></section>'
+ document.querySelector('#out').onclick=()=>send({op:'logout'})
+}
+async function send(data){
+ msg.textContent=''
+ const r=await fetch('/action',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)})
+ if(!r.ok){msg.textContent=await r.text();return}
+ await render()
+}
+root.onsubmit=e=>{e.preventDefault();send({...e.target.dataset,...Object.fromEntries(new FormData(e.target))})}
+render()
+</script></html>

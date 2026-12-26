@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import logging
 import time
+import os
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -383,7 +384,10 @@ def _model_engines(
     vision = capabilities.image_mode != "none" and tier.vision_tokens > 0 and (connection.endpoint.is_local or settings.egress.policy == _IMAGE_EGRESS)
     # Picks larger than a share of the model's context are asked in page-order parts (never pruned).
     context = min(filter(None, (capabilities.context_tokens, tier.context_tokens)), default=None)
-    local = LocalLLMDecider(connection.structured, model_version=connection.model_id, vision=vision, max_text_bytes=text_budget_bytes(context))
+    opts = {}
+    if os.getenv("TEAM_ENGINE") == "ego":
+        opts["max_options"] = int(os.getenv("TEAM_EGO_OPTIONS", "16"))
+    local = LocalLLMDecider(connection.structured, model_version=connection.model_id, vision=vision, max_text_bytes=text_budget_bytes(context), **opts)
     decider: DecisionEngine = local
     images = vision
     if jev is not None:
@@ -492,8 +496,11 @@ def _capabilities(settings: Settings, endpoint: Endpoint, model_id: str, version
     cache = CapabilityCache(HerculesPaths.from_settings(settings).capabilities_file)
     cached = cache.get(capability_url(redact_url(endpoint.base_url), settings.llm.request_params), model_id, version)
     if cached is not None:
+        if os.getenv("TEAM_VISION") == "0":
+            cached = cached.model_copy(update={"image_mode": "none"})
         return cached, "cache"
     hints = PROVIDERS[endpoint.provider].hints
+    vision = os.getenv("TEAM_VISION")
     defaults = Capabilities(
         server_version=version,
         model_id=model_id,
@@ -501,7 +508,7 @@ def _capabilities(settings: Settings, endpoint: Endpoint, model_id: str, version
         supports_tools=bool(hints.tool_choice),
         supports_tool_choice=bool(hints.tool_choice),
         supports_json_schema=hints.json_schema is True,
-        image_mode="data_url" if hints.vision is True and hints.image_urls != "none" else "none",
+        image_mode="data_url" if vision == "1" or (vision is None and hints.vision is True and hints.image_urls != "none") else "none",
     )
     return defaults, "defaults"
 

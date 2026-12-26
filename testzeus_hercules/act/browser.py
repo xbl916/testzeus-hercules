@@ -503,7 +503,7 @@ async def click(locator: Locator, *, timeout_ms: int = DEFAULT_TIMEOUT_MS) -> Ac
         return blocked
     if await _off_the_page(locator, timeout_ms):
         return await _perform(locator.page, "activated with the keyboard (the element is off the page until it has focus)", lambda: _press_enter(locator), navigation_grace_s=NAVIGATION_START_GRACE_S)
-    if __import__("os").getenv("TEAM_ENGINE") == "ego":
+    if os.getenv("TEAM_ENGINE") == "ego":
         from team.ego import execute
         return await _perform(locator.page, "clicked (Ego)", lambda: execute(locator.page, "click", locator, timeout=timeout_ms/1000), navigation_grace_s=NAVIGATION_START_GRACE_S, dispatch_marks=CLICK_DISPATCHED)
     return await _perform(locator.page, "clicked", lambda: locator.click(timeout=timeout_ms, no_wait_after=True), navigation_grace_s=NAVIGATION_START_GRACE_S, dispatch_marks=CLICK_DISPATCHED)
@@ -531,7 +531,7 @@ async def fill(locator: Locator, value: str, *, timeout_ms: int = DEFAULT_TIMEOU
     before = await _read_field(locator, timeout_ms=timeout_ms) if verify else None
 
     async def type_value() -> None:
-        if __import__("os").getenv("TEAM_ENGINE") == "ego" and input_type not in DIRECT_FILL_TYPES:
+        if os.getenv("TEAM_ENGINE") == "ego" and input_type not in DIRECT_FILL_TYPES:
             from team.ego import execute
             await execute(page, "fill", locator, value, timeout_ms/1000)
             return

@@ -47,3 +47,8 @@ docs
 Dockerfile
 .dockerignore
 compose.yaml
+
+team/models.json
+team/data
+team/.env
+!team/vendor/ego-browser/dist/out/index.js
