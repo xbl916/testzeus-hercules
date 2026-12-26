@@ -78,16 +78,20 @@ GitHub Actions 在镜像构建完成后执行上述两个 Python 自检和 Compo
 - 更新前备份，记录 git rev-parse HEAD，拉取 team-v1，按需设置 TEAM_IMAGE 后再次运行 bash team/up.sh。回退时指定已验证的旧版本镜像，涉及数据格式变化时一并恢复备份。
 - 权限由网关和项目独立目录提供，所有进程在同一容器与系统用户下运行，不能作为不可信租户的安全沙箱。项目管理员可管理其项目测试目标，建议限制容器出口，使用测试账号，禁止访问生产凭据。当前只运行一个网关副本，会话在服务重启后失效。
 
-## 5　按标签发布镜像
+## 5　按标签发布镜像和部署 ZIP
 
 仅团队版标签触发版本发布。先确认 Fork 已允许 Actions，在包含本工作流的提交上创建一个新标签，例如下一次候选版：
 
 ```bash
 git switch team-v1
 git pull --ff-only
-git tag team-v1.0.0-rc.3
-git push origin refs/tags/team-v1.0.0-rc.3
+git tag team-v1.0.0-rc.5
+git push origin refs/tags/team-v1.0.0-rc.5
 ```
+
+推送新的 team-v* 标签后，工作流将验证并推送镜像，然后从标签提交的 deploy 模板生成对应版本的 ZIP 和 SHA256SUMS，上传到 [GitHub Releases](https://github.com/xbl916/testzeus-hercules/releases)。候选版本标记为预发布。解压后运行 `bash init.sh` 与 `docker compose up -d`，首次启动可在团队首页添加模型。
+
+发布任务会向 team-v1 分支提交 deploy 下两份 Compose 和 .env.example 的镜像版本变更。旧版本重跑不会降低这些默认版本，已部署服务器的 .env 也不会自动更改。需要仓库允许工作流写入 Releases 和 team-v1。若分支保护阻止写回，请检查 release 任务最后一步。发布包仅含指定模板和说明，不打包实际配置或数据。
 
 在 [Actions](https://github.com/xbl916/testzeus-hercules/actions) 查看 Hercules Team GHCR。自检通过后发布标签同名镜像，只有 team-v数字.数字.数字 格式的正式版额外更新 latest。每次发布使用新标签。如 GHCR 发布失败，可从对应 Actions 运行页下载保留 7 天的离线包，解压后执行 `sha256sum -c SHA256SUMS` 和 `docker load -i hercules-team.tar.gz`。已配置账号和 models.json 的服务器可在 team 目录指定已载入的 TEAM_IMAGE，执行 `docker compose up -d --no-build --pull never --wait`。
 
